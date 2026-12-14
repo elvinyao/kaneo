@@ -1,0 +1,47 @@
+{
+	"name": "kaneo-plugin-sprint-gantt",
+	"version": "0.1.0",
+	"private": true,
+	"description": "Gantt view with Sprint frames, nested period boxes and working-day calendars",
+	"license": "MIT",
+	"type": "module",
+	"keywords": [
+		"kaneo-plugin"
+	],
+	"engines": {
+		"kaneo": ">=2.50.0 <3"
+	},
+	"exports": {
+		".": {
+			"types": "./dist/index.d.ts",
+			"default": "./dist/index.js"
+		},
+		"./server": "./dist/server.js",
+		"./web": "./dist/web/index.js"
+	},
+	"kaneo": {
+		"id": "sprint-gantt",
+		"name": "Sprint Gantt"
+	},
+	"files": [
+		"dist"
+	],
+	"scripts": {
+		"build": "vp run compile",
+		"test": "vp run test:run",
+		"typecheck": "vp run check:types"
+	},
+	"devDependencies": {
+		"@kaneo/plugin-sdk": "workspace:*",
+		"@kaneo/typescript-config": "workspace:*",
+		"@tanstack/react-query": "^5.103.2",
+		"@types/react": "^19.3.0",
+		"hono": "^4.13.9",
+		"lucide-react": "^1.48.0",
+		"react": "^19.3.0",
+		"typescript": "^7.0.2",
+		"vite": "catalog:",
+		"vite-plus": "catalog:",
+		"zod": "^4.6.5"
+	}
+}

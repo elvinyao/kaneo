@@ -1,0 +1,7 @@
+{
+	"private": true,
+	"type": "module",
+	"dependencies": {
+		"kaneo-plugin-sprint-gantt": "file:../kaneo-plugin-sprint-gantt-0.1.0.tgz"
+	}
+}

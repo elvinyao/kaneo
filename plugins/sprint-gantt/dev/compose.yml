@@ -1,0 +1,24 @@
+# Database for trying the Sprint gantt plugin against Kaneo built from this fork.
+# The released image (2.53.0) cannot load external plugins yet, so the API and
+# web app run from source; see README.md.
+name: kaneo-sprint-gantt-dev
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: kaneo
+      POSTGRES_DB: kaneo
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Run the setup step in README.md first}
+    ports:
+      - "127.0.0.1:5433:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U kaneo -d kaneo"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  postgres_data:
