@@ -35,3 +35,13 @@ describe("planSummary", () => {
     ]);
   });
 });
+
+describe("planSummary for status colours", () => {
+  it("notes a changed status mapping", () => {
+    const after = {
+      ...emptyPlan(),
+      statusGroups: { review: "doing" as const },
+    };
+    expect(planSummary(emptyPlan(), after)).toEqual([{ key: "statusGroups" }]);
+  });
+});

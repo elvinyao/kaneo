@@ -161,3 +161,30 @@ describe("changedTasks", () => {
     ]);
   });
 });
+
+describe("applyDrag", () => {
+  it("returns null for a bar or Sprint that is not in the model", () => {
+    for (const target of [
+      { kind: "frame", id: "gone", mode: "end" },
+      { kind: "item", id: "gone", mode: "move" },
+      { kind: "kid", id: "gone", mode: "move" },
+    ] as const) {
+      expect(applyDrag(model(), target, 1, plain)).toBeNull();
+    }
+  });
+
+  it("finds bars outside any Sprint and in later rows", () => {
+    const m = model();
+    m.loose.push({
+      ...bar("loose", "2026-12-01", "2026-12-10"),
+      kids: [bar("looseKid", "2026-12-02", "2026-12-03")],
+    });
+    const moved = applyDrag(
+      m,
+      { kind: "kid", id: "looseKid", mode: "move" },
+      2,
+      plain,
+    );
+    expect(moved?.loose[0]?.kids[0]?.start).toBe(d("2026-12-04"));
+  });
+});

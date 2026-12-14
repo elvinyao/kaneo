@@ -5,7 +5,7 @@ import {
   GripVertical,
   RotateCcw,
 } from "lucide-react";
-import { type PointerEvent, useRef, useState } from "react";
+import { type PointerEvent, useState } from "react";
 import { HEADER_HEIGHT, type Layout } from "./layout.js";
 import type { Model } from "./model.js";
 import type { Drop } from "./place-row.js";
@@ -23,9 +23,9 @@ type Props = {
   onOpenTask: (id: string) => void;
   onEditSprint: ((id: string) => void) | null;
   onDropRow: (id: string, drop: Drop) => void;
-  // Set while a past version is shown, for people who may restore tasks.
-  // Only rows whose dates differ from today get the button.
-  onRestoreTask: { ids: ReadonlySet<string>; run: (id: string) => void } | null;
+  // While a past version is shown, for people who may restore tasks: the rows
+  // whose dates differ from today, and how to put each back.
+  restore: ReadonlyMap<string, () => void>;
   t: TranslateFunction;
 };
 
@@ -33,42 +33,46 @@ type Dragging = { id: string; drop: (Drop & { lineY: number }) | null };
 
 export function LeftColumn(props: Props) {
   const { layout, t } = props;
-  const ref = useRef<HTMLDivElement>(null);
   const [dragging, setDragging] = useState<Dragging | null>(null);
 
-  const yOf = (e: PointerEvent) =>
-    e.clientY - (ref.current?.getBoundingClientRect().top ?? 0);
+  // The grip captures the pointer; its moves bubble up to the column.
   const grip = (id: string) => ({
     onPointerDown: (e: PointerEvent<HTMLButtonElement>) => {
       e.currentTarget.setPointerCapture(e.pointerId);
       setDragging({ id, drop: null });
     },
-    onPointerMove: (e: PointerEvent) => {
-      if (dragging?.id === id) {
-        setDragging({ id, drop: dropAt(layout, props.model, yOf(e)) });
-      }
+  });
+  const column = {
+    onPointerMove: (e: PointerEvent<HTMLDivElement>) => {
+      if (!dragging) return;
+      const y = e.clientY - e.currentTarget.getBoundingClientRect().top;
+      setDragging({ ...dragging, drop: dropAt(layout, props.model, y) });
     },
     onPointerUp: () => {
-      if (dragging?.drop) props.onDropRow(id, dragging.drop);
+      if (dragging?.drop) props.onDropRow(dragging.id, dragging.drop);
       setDragging(null);
     },
     onPointerCancel: () => setDragging(null),
-  });
-  const restore = (id: string) =>
-    props.onRestoreTask?.ids.has(id) && (
-      <button
-        type="button"
-        className="ksg-icon"
-        aria-label={t("history.restoreTask")}
-        title={t("history.restoreTask")}
-        onClick={() => props.onRestoreTask?.run(id)}
-      >
-        <RotateCcw size={13} />
-      </button>
+  };
+  const restore = (id: string) => {
+    const run = props.restore.get(id);
+    return (
+      run && (
+        <button
+          type="button"
+          className="ksg-icon"
+          aria-label={t("history.restoreTask")}
+          title={t("history.restoreTask")}
+          onClick={run}
+        >
+          <RotateCcw size={13} />
+        </button>
+      )
     );
+  };
 
   return (
-    <div className="ksg-left" ref={ref} style={{ height: layout.height }}>
+    <div className="ksg-left" style={{ height: layout.height }} {...column}>
       <div className="ksg-left-header" style={{ height: HEADER_HEIGHT }} />
       {layout.rows.map((row) => {
         const style = { top: row.y, height: row.h };

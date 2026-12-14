@@ -23,10 +23,11 @@ export function StatusGroupsDialog({
   t,
 }: Props) {
   const ref = useRef<HTMLDialogElement>(null);
-  const [draft, setDraft] = useState<Record<string, StatusGroup>>(() =>
-    Object.fromEntries(
-      columns.map((c) => [c.slug, groups[c.slug] ?? guessGroup(c)]),
-    ),
+  const [draft, setDraft] = useState(() =>
+    columns.map((column) => ({
+      column,
+      group: groups[column.slug] ?? guessGroup(column),
+    })),
   );
   const [busy, setBusy] = useState(false);
 
@@ -37,7 +38,9 @@ export function StatusGroupsDialog({
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     setBusy(true);
-    const ok = await onSave(draft);
+    const ok = await onSave(
+      Object.fromEntries(draft.map((d) => [d.column.slug, d.group])),
+    );
     setBusy(false);
     if (ok) onClose();
   };
@@ -50,21 +53,24 @@ export function StatusGroupsDialog({
       aria-label={t("statusGroups.title")}
     >
       <form onSubmit={(e) => void submit(e)} className="ksg-form">
-        {columns.map((column) => (
+        {draft.map(({ column, group }, i) => (
           <label key={column.slug} className="ksg-row">
             <span className="ksg-truncate ksg-grow">{column.name}</span>
             <span
-              className={`ksg-swatch ksg-bar--${draft[column.slug] ?? "todo"}`}
+              className={`ksg-swatch ksg-bar--${group}`}
               aria-hidden="true"
             />
             <select
               className="ksg-input"
-              value={draft[column.slug] ?? "todo"}
+              value={group}
               onChange={(e) =>
-                setDraft({
-                  ...draft,
-                  [column.slug]: e.target.value as StatusGroup,
-                })
+                setDraft(
+                  draft.map((d, j) =>
+                    j === i
+                      ? { column, group: e.target.value as StatusGroup }
+                      : d,
+                  ),
+                )
               }
             >
               {STATUS_GROUPS.map((g) => (

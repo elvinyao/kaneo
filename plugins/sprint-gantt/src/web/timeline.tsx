@@ -95,7 +95,7 @@ export function Timeline(props: Props) {
         );
       })}
 
-      {layout.itemBoxes.map(({ item, top, bottom }) => {
+      {layout.itemBoxes.map(({ item, frame, top, bottom }) => {
         const s = span(item.start, item.end);
         return (
           <rect
@@ -106,6 +106,7 @@ export function Timeline(props: Props) {
             )}
             data-hit="box"
             data-id={item.id}
+            data-container={frame?.id ?? ""}
             x={s.x}
             y={top + 3}
             width={s.w}
@@ -123,6 +124,7 @@ export function Timeline(props: Props) {
               key={row.kid.id}
               bar={row.kid}
               kind="kid"
+              container={row.item.id}
               x={k.x + 1}
               width={Math.max(k.w - 2, 3)}
               y={row.y + 4}
@@ -141,6 +143,7 @@ export function Timeline(props: Props) {
               key={item.id}
               bar={item}
               kind="item"
+              container={row.frame?.id ?? ""}
               x={s.x + 3}
               width={Math.max(s.w - 6, 2)}
               y={row.y + BOX_GRIP}
@@ -150,16 +153,17 @@ export function Timeline(props: Props) {
             />
           );
         }
-        return item.kids.map((kid) => {
+        return row.lanes.map(({ bar: kid, lane }) => {
           const k = span(kid.start, kid.end);
           return (
             <TaskBar
               key={kid.id}
               bar={kid}
               kind="kid"
+              container={item.id}
               x={k.x + 1}
               width={Math.max(k.w - 2, 3)}
-              y={row.y + BOX_GRIP + (row.laneOf.get(kid.id) ?? 0) * LANE_HEIGHT}
+              y={row.y + BOX_GRIP + lane * LANE_HEIGHT}
               height={LANE_HEIGHT - 4}
               today={today}
               flagged={props.flagged.has(kid.id)}

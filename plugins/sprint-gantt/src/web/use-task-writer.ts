@@ -1,6 +1,7 @@
 import { useT, useToast, useUpdateTask } from "@kaneo/plugin-sdk/web";
 import { dayFromYmd, isoFromDay } from "../shared/day.js";
-import type { ChangeReason, TaskChange } from "../shared/history.js";
+import type { ChangeReason } from "../shared/history.js";
+import type { DatedChange } from "./history-changes.js";
 import { useHistoryApi } from "./use-history-api.js";
 
 // Writes task dates to Kaneo, then records what changed in the history.
@@ -12,22 +13,21 @@ export function useTaskWriter(projectId: string) {
 
   return async (
     reason: Exclude<ChangeReason, "dueDate" | "plan">,
-    changes: TaskChange[],
+    changes: DatedChange[],
   ) => {
-    const writes = changes.filter((c) => c.to?.start && c.to.end);
     const results = await Promise.allSettled(
-      writes.map((c) =>
+      changes.map((c) =>
         updateTask(c.id, {
-          startDate: isoFromDay(dayFromYmd(c.to?.start ?? "")),
-          dueDate: isoFromDay(dayFromYmd(c.to?.end ?? "")),
+          startDate: isoFromDay(dayFromYmd(c.to.start)),
+          dueDate: isoFromDay(dayFromYmd(c.to.end)),
         }),
       ),
     );
-    const saved = writes.filter((_, i) => results[i]?.status === "fulfilled");
-    if (saved.length < writes.length) toast.error(t("error.save"));
+    const saved = changes.filter((_, i) => results[i]?.status === "fulfilled");
+    if (saved.length < changes.length) toast.error(t("error.save"));
     await history
       .logChange(reason, saved)
       .catch(() => toast.error(t("error.history")));
-    return saved.length === writes.length;
+    return saved.length === changes.length;
   };
 }

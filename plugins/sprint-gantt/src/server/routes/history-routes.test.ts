@@ -139,4 +139,35 @@ describe("history", () => {
       plan: { rev: 0 },
     });
   });
+
+  it("starts with no days and no versions", async () => {
+    expect((await k.call("viewer", "GET", `${P}/history`)).body).toEqual([]);
+    expect((await k.call("viewer", "GET", `${P}/versions`)).body).toEqual([]);
+  });
+
+  it("refuses a malformed day, snapshot or version name", async () => {
+    expect(
+      (await k.call("viewer", "GET", `${P}/history/yesterday`)).status,
+    ).toBe(400);
+    expect(
+      (await k.call("member", "PUT", `${P}/versions/daily`, { tasks: 1 }))
+        .status,
+    ).toBe(400);
+    expect(
+      (await k.call("member", "POST", `${P}/versions`, { name: "", tasks: {} }))
+        .status,
+    ).toBe(400);
+  });
+
+  it("answers 404 for a version that does not exist", async () => {
+    expect((await k.call("viewer", "GET", `${P}/versions/gone`)).status).toBe(
+      404,
+    );
+  });
+
+  it("logs a due date that was cleared", async () => {
+    await k.emit({ ...dueEvent("2026-12-18T15:00:00.000Z"), to: null });
+    const [entry] = (await today()).body;
+    expect(entry.tasks[0].to).toEqual({ start: null, end: null });
+  });
 });

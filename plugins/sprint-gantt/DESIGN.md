@@ -186,7 +186,10 @@ Kaneo 自带的甘特插件（`plugins/gantt`）不满足需求：
 
 ## 测试
 
-- **单元测试**（`pnpm --filter kaneo-plugin-sprint-gantt test`）：服务端存储和路由用 `src/server/fake-kaneo.ts` 模拟 Kaneo 的权限和事件；纯函数（日期、布局、拖动规则、行放置、刻度、状态分组、收回、CSV、历史对比）都有测试。界面组件和 hooks 没有自动测试，靠浏览器验证。
-- **覆盖率**（2026-12-15）：行覆盖率服务端约 98%，共用代码 100%，界面层的纯函数大多 86–100%，全部合计约 51%。
+- **单元测试**（`pnpm --filter kaneo-plugin-sprint-gantt test`，共 165 个）：
+  - 服务端存储和路由：用 `src/server/fake-kaneo.ts` 模拟 Kaneo 的权限和事件。
+  - 纯函数：日期、布局、拖动规则、行放置、刻度、状态分组、收回、CSV、历史对比。
+  - 界面组件和 hooks：在 jsdom 里渲染真实的视图，用真实的插件 SDK。`src/web/test-host.tsx` 提供假的宿主：插件接口经过真实的路由，Kaneo 的任务、关系、自定义字段和权限放在内存里，可以让指定的请求失败。拖动、新建、移入移出 Sprint、行排序、收回、历史与版本恢复、状态分组、节假日设置、按用户保存的显示设置，都按本文档的规格测试。
+- **覆盖率**（2026-12-15）：语句、分支、函数、行全部 100%。`vite.config.ts` 设了 100% 的门槛，覆盖率下降时测试失败。不计入的只有类型定义、样式和测试用的假宿主。
 - **权限**：`dev/check-permissions.mjs` 对开发实例的真实接口检查 4 种身份 × 16 个接口，加两项 Kaneo 自身检查，共 66 项，不写入数据（运行方法见 `dev/README.md`）。
 - **CI**：上游的 CI 只在它自己的 Blacksmith 服务器上、推送 `main` 或开 PR 时运行，不会测到 fork 的分支。fork 用 `.github/workflows/sprint-gantt.yml`：推送 `sprint-gantt` 分支或开 PR 时，在 GitHub 自带的服务器上跑 lint、类型检查、带覆盖率的单元测试和构建。上游仓库里这个工作流不会运行。

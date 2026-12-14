@@ -75,7 +75,7 @@ export function samePlan(a: Plan, b: Plan): boolean {
         ? Object.fromEntries(
             Object.entries(value)
               .filter(([key]) => key !== "rev")
-              .sort(([x], [y]) => (x < y ? -1 : x > y ? 1 : 0))
+              .sort(([x], [y]) => x.localeCompare(y))
               .map(([key, v]) => [key, canonical(v)]),
           )
         : value;

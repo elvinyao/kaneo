@@ -9,12 +9,14 @@ on:
       - "plugins/sprint-gantt/**"
       - "packages/plugin-sdk/**"
       - "pnpm-lock.yaml"
+      - "pnpm-workspace.yaml"
       - ".github/workflows/sprint-gantt.yml"
   pull_request:
     paths:
       - "plugins/sprint-gantt/**"
       - "packages/plugin-sdk/**"
       - "pnpm-lock.yaml"
+      - "pnpm-workspace.yaml"
       - ".github/workflows/sprint-gantt.yml"
   workflow_dispatch:
 
@@ -55,14 +57,13 @@ jobs:
       - name: Typecheck
         run: pnpm --filter kaneo-plugin-sprint-gantt typecheck
 
+      # Coverage settings and the 100% threshold live in vite.config.ts.
       - name: Unit tests with coverage
         working-directory: plugins/sprint-gantt
         run: >-
           pnpm exec vp test run
           --coverage.enabled
-          --coverage.provider=v8
-          "--coverage.include=src/**"
-          --coverage.reporter=text
+          --coverage.reporter=text-summary
           --coverage.reportsDirectory="$RUNNER_TEMP/coverage"
 
       - name: Build

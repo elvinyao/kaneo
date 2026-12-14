@@ -40,6 +40,7 @@ export function HolidaySettings({ workspaceId }: SettingsPanelProps) {
       kaneo.get<Capabilities>(`/workspace/${workspaceId}/capabilities`),
   });
   const canManage = capabilities.data?.manageSettings ?? false;
+  const lists = holidays.data ?? { statutory: [], company: [] };
 
   const save = async (set: HolidaySet, list: Holiday[]) => {
     try {
@@ -77,8 +78,7 @@ export function HolidaySettings({ workspaceId }: SettingsPanelProps) {
 
   const add = async (e: FormEvent) => {
     e.preventDefault();
-    const company = holidays.data?.company ?? [];
-    const rest = company.filter((h) => h.date !== draft.date);
+    const rest = lists.company.filter((h) => h.date !== draft.date);
     const name = draft.name.trim() || t("settings.companyDay");
     if (await save("company", [...rest, { date: draft.date, name }])) {
       setDraft({ date: "", name: "" });
@@ -106,7 +106,7 @@ export function HolidaySettings({ workspaceId }: SettingsPanelProps) {
         </div>
       )}
       {HOLIDAY_SETS.map((set) => {
-        const list = holidays.data?.[set] ?? [];
+        const list = lists[set];
         // Public holidays also include the list built into the plugin; only
         // uploaded days can be removed.
         const uploaded = new Set(list.map((h) => h.date));

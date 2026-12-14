@@ -1,0 +1,356 @@
+// @vitest-environment jsdom
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { describe, expect, it, vi } from "vite-plus/test";
+import { time } from "./history-format.js";
+import { addSprint, NOW, openGantt, setupGanttTests } from "./test-gantt.js";
+import {
+  fakeHost,
+  type Host,
+  iso,
+  PROJECT,
+  subtask,
+  task,
+} from "./test-host.js";
+
+setupGanttTests();
+
+const P = `/projects/${PROJECT}`;
+const members = [{ id: "user-member", name: "Tanaka" }];
+
+const openHistory = async () => {
+  fireEvent.click(screen.getByRole("button", { name: "History" }));
+  return screen.findByRole("dialog", { name: "History" });
+};
+const dailySaved = (host: Host) =>
+  waitFor(async () => {
+    const list = await host.server.call("viewer", "GET", `${P}/versions`);
+    expect(list.body).not.toHaveLength(0);
+  });
+
+describe("versions", () => {
+  it("lists versions newest first and saves a named one", async () => {
+    const host = fakeHost({ tasks: [task("a", "2026-12-14", "2026-12-18")] });
+    await openGantt("a");
+    await dailySaved(host);
+    const dialog = await openHistory();
+    const versions = within(dialog).getByRole("region", { name: "Versions" });
+    expect(await within(versions).findByText("12/15")).toBeTruthy();
+
+    const name = within(dialog).getByRole("textbox", { name: "Version name" });
+    const save = within(dialog).getByRole("button", { name: "Save" });
+    expect((save as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.change(name, { target: { value: "   " } });
+    fireEvent.submit(name.closest("form") as HTMLFormElement);
+    fireEvent.change(name, { target: { value: " Before review " } });
+    fireEvent.click(save);
+    await within(versions).findByText("Before review");
+    expect(
+      within(within(versions).getByRole("list"))
+        .getAllByRole("button")
+        .map((b) => b.firstChild?.textContent),
+    ).toEqual(["Before review", "12/15"]);
+    expect((name as HTMLInputElement).value).toBe("");
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "Close" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("gives viewers the lists but no way to save or restore", async () => {
+    const host = fakeHost({
+      role: "viewer",
+      tasks: [task("a", "2026-12-14", "2026-12-18")],
+    });
+    await host.server.call("member", "POST", `${P}/history`, {
+      reason: "drag",
+      tasks: [
+        {
+          id: "a",
+          title: "a",
+          from: { start: "2026-12-07", end: "2026-12-11" },
+          to: { start: "2026-12-14", end: "2026-12-18" },
+        },
+      ],
+    });
+    await openGantt("a");
+    const dialog = await openHistory();
+    await within(dialog).findByText("12/7–12/11 → 12/14–12/18");
+    expect(within(dialog).queryByRole("textbox")).toBeNull();
+    expect(
+      within(dialog).queryByRole("button", { name: "Restore these dates" }),
+    ).toBeNull();
+  });
+});
+
+describe("change log", () => {
+  async function seed(host: Host) {
+    vi.setSystemTime(new Date("2026-12-14T03:00:00Z"));
+    await host.server.call("member", "POST", `${P}/history`, {
+      reason: "drag",
+      tasks: [
+        {
+          id: "a",
+          title: "Alpha",
+          from: { start: "2026-12-07", end: "2026-12-11" },
+          to: { start: "2026-12-14", end: "2026-12-18" },
+        },
+      ],
+    });
+    vi.setSystemTime(NOW);
+    await addSprint(host, "S", "2026-12-14", "2027-01-08");
+    // A minute later, so the two entries keep their order.
+    vi.setSystemTime(NOW.getTime() + 60_000);
+    await host.server.call("member", "POST", `${P}/history`, {
+      reason: "create",
+      tasks: [
+        {
+          id: "gone",
+          title: "Gone",
+          from: null,
+          to: { start: "2026-12-14", end: "2026-12-16" },
+        },
+        {
+          id: "nameless",
+          title: "",
+          from: { start: null, end: "2026-12-10" },
+          to: { start: "2026-12-14", end: null },
+        },
+      ],
+    });
+    vi.setSystemTime(NOW);
+    // An entry from before empty saves were skipped.
+    await host.server.storage.set(`log:${PROJECT}:2026-12-15:0`, {
+      id: "0",
+      at: "2026-12-15T00:00:00.000Z",
+      userId: null,
+      reason: "drag",
+      tasks: [],
+    });
+  }
+
+  it("shows each day's changes newest first, in words", async () => {
+    const host = fakeHost({
+      tasks: [task("a", "2026-12-14", "2026-12-18")],
+      members,
+    });
+    await seed(host);
+    await openGantt("a");
+    const dialog = await openHistory();
+    const changes = within(dialog).getByRole("region", { name: "Changes" });
+    const days = await within(changes).findAllByRole("button", {
+      pressed: false,
+    });
+    expect(days.map((d) => d.textContent)).toEqual(["12/14"]);
+    expect(
+      within(changes).getByRole("button", { pressed: true }).textContent,
+    ).toBe("12/15");
+
+    const entries = await within(changes).findAllByRole("listitem");
+    expect(entries).toHaveLength(2);
+    expect(entries[0]?.textContent).toContain("Gone");
+    expect(entries[0]?.textContent).toContain("— → 12/14–12/16");
+    expect(entries[0]?.textContent).toContain("—…–12/10 → 12/14–…");
+    expect(entries[1]?.textContent).toContain("Tanaka");
+    expect(entries[1]?.textContent).toContain("Sprint S added");
+    // Neither a new task nor an open start can be put back.
+    expect(
+      within(changes).queryByRole("button", { name: "Restore these dates" }),
+    ).toBeNull();
+
+    fireEvent.click(days[0] as HTMLElement);
+    await within(changes).findByText("12/7–12/11 → 12/14–12/18");
+    // Today's title wins over the one saved in the log.
+    expect(within(changes).getByText("a")).toBeTruthy();
+  });
+
+  it("puts one task back to its earlier dates", async () => {
+    const host = fakeHost({
+      tasks: [task("a", "2026-12-14", "2026-12-18")],
+      members,
+    });
+    await seed(host);
+    await openGantt("a");
+    const dialog = await openHistory();
+    fireEvent.click(
+      await within(dialog).findByRole("button", { name: "12/14" }),
+    );
+    fireEvent.click(
+      await within(dialog).findByRole("button", {
+        name: "Restore these dates",
+      }),
+    );
+    await waitFor(() =>
+      expect(host.updateTask).toHaveBeenCalledWith("a", {
+        startDate: iso("2026-12-07"),
+        dueDate: iso("2026-12-11"),
+      }),
+    );
+  });
+});
+
+describe("entries Kaneo or older versions wrote", () => {
+  it("show no name for changes nobody made in the gantt", async () => {
+    const host = fakeHost({ tasks: [task("a", "2026-12-14", "2026-12-18")] });
+    const plan = (await host.server.call("viewer", "GET", `${P}/plan`)).body;
+    await host.server.storage.set(`logdays:${PROJECT}`, ["2026-12-15"]);
+    await host.server.storage.set(`log:${PROJECT}:2026-12-15:1`, {
+      id: "1",
+      at: "2026-12-15T01:00:00.000Z",
+      userId: null,
+      reason: "dueDate",
+      tasks: [
+        {
+          id: "a",
+          title: "a",
+          from: { start: null, end: "2026-12-17" },
+          to: { start: null, end: "2026-12-18" },
+        },
+      ],
+    });
+    await host.server.storage.set(`log:${PROJECT}:2026-12-15:2`, {
+      id: "2",
+      at: "2026-12-15T02:00:00.000Z",
+      userId: "someone-gone",
+      reason: "plan",
+      tasks: [],
+      plan: {
+        before: plan,
+        after: { ...plan, statusGroups: { done: "done" } },
+      },
+    });
+    await openGantt("a");
+    const dialog = await openHistory();
+    const changes = within(dialog).getByRole("region", { name: "Changes" });
+    const [colours, due] = await within(changes).findAllByRole("listitem");
+    // When, and no name: unknown members and Kaneo itself have none.
+    const stamp = (li: HTMLElement | undefined) =>
+      li?.querySelector(".ksg-muted")?.textContent;
+    expect(colours?.textContent).toContain("Status colours changed");
+    expect(stamp(colours)).toBe(`${time("2026-12-15T02:00:00.000Z")} `);
+    expect(due?.textContent).toContain("…–12/17 → …–12/18");
+    expect(stamp(due)).toBe(`${time("2026-12-15T01:00:00.000Z")} `);
+  });
+});
+
+describe("looking at a past version", () => {
+  async function pastVersion(role: "member" | "owner") {
+    const host = fakeHost({
+      role,
+      tasks: [
+        task("a", "2026-12-14", "2026-12-18"),
+        task("parent", "2026-12-14", "2026-12-31"),
+        task("kid", "2026-12-15", "2026-12-16"),
+      ],
+      relations: [subtask("parent", "kid")],
+    });
+    await addSprint(host, "S", "2026-12-14", "2027-01-08", ["a"]);
+    await host.server.call("member", "POST", `${P}/versions`, {
+      name: "v1",
+      tasks: {
+        a: { title: "a", start: "2026-12-14", end: "2026-12-18" },
+        parent: { title: "parent", start: "2026-12-14", end: "2026-12-31" },
+        kid: { title: "kid", start: "2026-12-21", end: "2026-12-22" },
+        gone: { title: "Gone", start: "2026-12-01", end: "2026-12-02" },
+      },
+    });
+    // Since then: the Sprint was deleted and "a" moved.
+    await host.server.call(
+      "member",
+      "DELETE",
+      `${P}/sprints/${
+        (await host.server.call("member", "GET", `${P}/plan`)).body.sprints[0]
+          .id
+      }?rev=2`,
+    );
+    await host.updateTask("a", {
+      startDate: iso("2026-12-16"),
+      dueDate: iso("2026-12-20"),
+    });
+    host.updateTask.mockClear();
+    await openGantt("a");
+    const dialog = await openHistory();
+    fireEvent.click(await within(dialog).findByRole("button", { name: /v1/ }));
+    return host;
+  }
+
+  it("is read-only and marks the tasks whose dates differ", async () => {
+    const host = await pastVersion("member");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.getByText("…")).toBeTruthy();
+    expect(await screen.findByText("v1")).toBeTruthy();
+    expect(await screen.findByText("Gone")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Sprint" })).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "Restore this version" }),
+    ).toBeNull();
+    expect(document.querySelector("[data-hit=blank]")).toBeNull();
+    // "a" moved since, and so did the sub-task, whose row shows when its
+    // parent is opened. "Gone" was deleted, so there is nothing to restore.
+    const restores = () =>
+      screen.getAllByRole("button", { name: "Restore these dates" });
+    expect(restores()).toHaveLength(1);
+    fireEvent.click(
+      screen.getByRole("button", { name: "parent", expanded: false }),
+    );
+    expect(restores()).toHaveLength(2);
+
+    fireEvent.click(restores()[0] as HTMLElement);
+    await waitFor(() =>
+      expect(host.updateTask).toHaveBeenCalledWith("a", {
+        startDate: iso("2026-12-14"),
+        dueDate: iso("2026-12-18"),
+      }),
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Back to now" }));
+    expect(screen.getByRole("button", { name: "Sprint" })).toBeTruthy();
+    expect(screen.queryByText("Gone")).toBeNull();
+  });
+
+  it("lets admins restore the whole version, Sprints included", async () => {
+    const host = await pastVersion("owner");
+    expect(screen.queryByRole("button", { name: "Status colours" })).toBeNull();
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Restore this version" }),
+    );
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Sprint" })).toBeTruthy(),
+    );
+    expect(host.updateTask).toHaveBeenCalledWith("a", {
+      startDate: iso("2026-12-14"),
+      dueDate: iso("2026-12-18"),
+    });
+    expect(host.updateTask).toHaveBeenCalledWith("kid", {
+      startDate: iso("2026-12-21"),
+      dueDate: iso("2026-12-22"),
+    });
+    const plan = (await host.server.call("viewer", "GET", `${P}/plan`)).body;
+    expect(plan.sprints.map((s: { name: string }) => s.name)).toEqual(["S"]);
+  });
+
+  it("stays on the version when its plan cannot be restored", async () => {
+    const host = await pastVersion("owner");
+    host.fail(`POST ${P}/plan/restore`);
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Restore this version" }),
+    );
+    await waitFor(() =>
+      expect(host.toast.error).toHaveBeenCalledWith(
+        "Could not save the change. Try again.",
+      ),
+    );
+    expect(screen.getByText("v1")).toBeTruthy();
+  });
+});
+
+describe("daily snapshots", () => {
+  it("names a daily version by its day", async () => {
+    const host = fakeHost({ tasks: [task("a", "2026-12-14", "2026-12-18")] });
+    await openGantt("a");
+    await dailySaved(host);
+    const dialog = await openHistory();
+    fireEvent.click(
+      await within(dialog).findByRole("button", { name: /12\/15/ }),
+    );
+    expect(await screen.findByText("2026-12-15")).toBeTruthy();
+  });
+});

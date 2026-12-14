@@ -123,4 +123,93 @@ describe("plan routes", () => {
     expect(r.body.sprints.map((s: { name: string }) => s.name)).toEqual(["S1"]);
     expect(r.body.rev).toBe(3);
   });
+
+  it("refuses bodies that do not parse, on every write", async () => {
+    const writes: [string, string][] = [
+      ["POST", `${P}/sprints`],
+      ["PUT", `${P}/sprints/s1`],
+      ["DELETE", `${P}/sprints/s1`],
+      ["PUT", `${P}/membership/t1`],
+      ["PUT", `${P}/order`],
+      ["PUT", `${P}/status-groups`],
+      ["POST", `${P}/plan/restore`],
+    ];
+    for (const [method, path] of writes) {
+      const r = await k.call("owner", method, path, { rev: "x" });
+      expect([method, path, r.status]).toEqual([method, path, 400]);
+    }
+    const raw = await k.kaneo.routes.request(`${P}/order`, {
+      method: "PUT",
+      headers: { "x-role": "member", "content-type": "application/json" },
+      body: "{not json",
+    });
+    expect(raw.status).toBe(400);
+  });
+
+  it("answers 404 for a Sprint or version that is gone", async () => {
+    expect(
+      (
+        await k.call("member", "PUT", `${P}/sprints/gone`, {
+          ...sprint,
+          rev: 0,
+        })
+      ).status,
+    ).toBe(404);
+    expect(
+      (await k.call("member", "DELETE", `${P}/sprints/gone?rev=0`)).status,
+    ).toBe(404);
+    expect(
+      (
+        await k.call("owner", "POST", `${P}/plan/restore`, {
+          rev: 0,
+          versionId: "gone",
+        })
+      ).status,
+    ).toBe(404);
+  });
+
+  it("renames one Sprint and leaves the others", async () => {
+    await k.call("member", "POST", `${P}/sprints`, { ...sprint, rev: 0 });
+    const two = await k.call("member", "POST", `${P}/sprints`, {
+      name: "S2",
+      start: "2027-02-01",
+      end: "2027-02-28",
+      rev: 1,
+    });
+    const [first, second] = two.body.sprints;
+    const r = await k.call("member", "PUT", `${P}/sprints/${second.id}`, {
+      name: "S2 renamed",
+      start: "2027-02-01",
+      end: "2027-02-28",
+      rev: 2,
+    });
+    expect(r.body.sprints).toEqual([
+      first,
+      {
+        id: second.id,
+        name: "S2 renamed",
+        start: "2027-02-01",
+        end: "2027-02-28",
+      },
+    ]);
+  });
+
+  it("takes a task out of its Sprint and keeps the order when none is sent", async () => {
+    const id = (
+      await k.call("member", "POST", `${P}/sprints`, { ...sprint, rev: 0 })
+    ).body.sprints[0].id;
+    await k.call("member", "PUT", `${P}/order`, {
+      rev: 1,
+      order: ["t2", "t1"],
+    });
+    await k.call("member", "PUT", `${P}/membership/t1`, {
+      rev: 2,
+      sprintId: id,
+    });
+    const out = await k.call("member", "PUT", `${P}/membership/t1`, {
+      rev: 3,
+      sprintId: null,
+    });
+    expect(out.body).toMatchObject({ membership: {}, order: ["t2", "t1"] });
+  });
 });

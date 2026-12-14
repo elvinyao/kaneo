@@ -109,3 +109,47 @@ describe("headerTicks", () => {
     expect(bottom).toHaveLength(12);
   });
 });
+
+describe("headerTicks for days and months", () => {
+  const range = { from: d("2026-12-30"), to: d("2027-01-02") };
+  const plain = makeCalendar(new Map(), false);
+
+  it("labels days under their month", () => {
+    const { top, bottom } = headerTicks(
+      buildScale(range, plain, false, 30),
+      "day",
+    );
+    expect(top.map((t) => t.label)).toEqual(["2026/12", "2027/1"]);
+    expect(bottom.map((t) => t.label)).toEqual(["30", "31", "1"]);
+  });
+
+  it("labels months under their year", () => {
+    const { top, bottom } = headerTicks(
+      buildScale(range, plain, false, 30),
+      "month",
+    );
+    expect(top.map((t) => t.label)).toEqual(["2026", "2027"]);
+    expect(bottom.map((t) => t.label)).toEqual(["12", "1"]);
+  });
+});
+
+describe("dayAt", () => {
+  const range = { from: d("2026-12-14"), to: d("2026-12-21") };
+
+  it("finds the shown day under a point, and the nearest past either end", () => {
+    const scale = buildScale(range, makeCalendar(new Map(), false), true, 50);
+    // Mon–Fri shown, 10px each.
+    expect(scale.dayAt(25)).toBe(d("2026-12-16"));
+    expect(scale.dayAt(-5)).toBe(d("2026-12-14"));
+    expect(scale.dayAt(500)).toBe(d("2026-12-18"));
+  });
+
+  it("falls back to the first day when every day is hidden", () => {
+    const allOff = new Map(
+      Array.from({ length: 7 }, (_, i) => [range.from + i, "休"]),
+    );
+    const scale = buildScale(range, makeCalendar(allOff, true), true, 50);
+    expect(scale.days).toEqual([]);
+    expect(scale.dayAt(10)).toBe(range.from);
+  });
+});

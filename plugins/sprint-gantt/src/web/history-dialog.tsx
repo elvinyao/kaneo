@@ -1,14 +1,14 @@
 import type { TranslateFunction } from "@kaneo/plugin-sdk/web";
-import { RotateCcw } from "lucide-react";
-import { type FormEvent, useEffect, useRef, useState } from "react";
-import { dayFromYmd, shortLabel } from "../shared/day.js";
-import type { ChangeEntry, ChangeSpan, TaskChange } from "../shared/history.js";
-import { planSummary } from "./plan-summary.js";
+import { useEffect, useRef, useState } from "react";
+import type { RestoreTarget } from "./history-changes.js";
+import { HistoryEntry } from "./history-entry.js";
+import { day, time } from "./history-format.js";
 import {
   useHistoryDay,
   useHistoryDays,
   useVersions,
 } from "./use-history-api.js";
+import { VersionForm } from "./version-form.js";
 
 type Props = {
   projectId: string;
@@ -16,17 +16,12 @@ type Props = {
   titleOf: (taskId: string, saved: string) => string;
   nameOf: (userId: string | null) => string;
   onView: (versionId: string) => void;
-  onSaveVersion: (name: string) => Promise<void>;
-  onRestoreChange: (change: TaskChange) => void;
+  // Null when the version on screen cannot be saved.
+  onSaveVersion: ((name: string) => Promise<void>) | null;
+  onRestoreChange: (target: RestoreTarget) => void;
   onClose: () => void;
   t: TranslateFunction;
 };
-
-const time = (iso: string) =>
-  new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-const day = (ymd: string) => shortLabel(dayFromYmd(ymd));
-const spanText = (s: ChangeSpan | null) =>
-  s ? [s.start, s.end].map((d) => (d ? day(d) : "…")).join("–") : "—";
 
 export function HistoryDialog(props: Props) {
   const { t } = props;
@@ -36,18 +31,10 @@ export function HistoryDialog(props: Props) {
   const [picked, setPicked] = useState<string | null>(null);
   const shownDay = picked ?? days.data?.at(-1) ?? null;
   const entries = useHistoryDay(props.projectId, shownDay);
-  const [name, setName] = useState("");
 
   useEffect(() => {
     ref.current?.showModal();
   }, []);
-
-  const save = async (e: FormEvent) => {
-    e.preventDefault();
-    if (!name.trim()) return;
-    await props.onSaveVersion(name.trim());
-    setName("");
-  };
 
   return (
     <dialog
@@ -61,24 +48,8 @@ export function HistoryDialog(props: Props) {
           className="ksg-history-versions"
           aria-label={t("history.versions")}
         >
-          {props.canEdit && (
-            <form onSubmit={save} className="ksg-row">
-              <input
-                className="ksg-input"
-                placeholder={t("history.versionName")}
-                aria-label={t("history.versionName")}
-                value={name}
-                maxLength={100}
-                onChange={(e) => setName(e.target.value)}
-              />
-              <button
-                type="submit"
-                className="ksg-button"
-                disabled={!name.trim()}
-              >
-                {t("common.save")}
-              </button>
-            </form>
+          {props.onSaveVersion && (
+            <VersionForm onSave={props.onSaveVersion} t={t} />
           )}
           <ul className="ksg-list">
             {[...(versions.data ?? [])].reverse().map((v) => (
@@ -125,7 +96,15 @@ export function HistoryDialog(props: Props) {
           </div>
           <ul className="ksg-list">
             {[...(entries.data ?? [])].reverse().map((entry) => (
-              <Entry key={entry.id} entry={entry} {...props} />
+              <HistoryEntry
+                key={entry.id}
+                entry={entry}
+                canRestore={props.canEdit}
+                titleOf={props.titleOf}
+                nameOf={props.nameOf}
+                onRestore={props.onRestoreChange}
+                t={t}
+              />
             ))}
           </ul>
         </section>
@@ -141,51 +120,5 @@ export function HistoryDialog(props: Props) {
         </button>
       </div>
     </dialog>
-  );
-}
-
-function Entry({ entry, ...props }: Props & { entry: ChangeEntry }) {
-  const { t } = props;
-  const lines = entry.plan
-    ? planSummary(entry.plan.before, entry.plan.after)
-    : [];
-  // Older logs hold saves that changed nothing; there is nothing to show.
-  if (lines.length === 0 && entry.tasks.length === 0) return null;
-  return (
-    <li className="ksg-entry">
-      <span className="ksg-muted">
-        {time(entry.at)} {props.nameOf(entry.userId)}
-      </span>
-      {lines.map((line) => (
-        <span key={`${line.key}:${"name" in line ? line.name : ""}`}>
-          {t(`history.plan.${line.key}`, line)}
-        </span>
-      ))}
-      {entry.tasks.map((change) => {
-        const restorable =
-          props.canEdit && change.from?.start && change.from.end;
-        return (
-          <span key={change.id} className="ksg-row">
-            <span className="ksg-truncate">
-              {props.titleOf(change.id, change.title)}
-            </span>
-            <span className="ksg-muted">
-              {spanText(change.from)} → {spanText(change.to)}
-            </span>
-            {restorable && (
-              <button
-                type="button"
-                className="ksg-icon"
-                aria-label={t("history.restoreTask")}
-                title={t("history.restoreTask")}
-                onClick={() => props.onRestoreChange(change)}
-              >
-                <RotateCcw size={13} />
-              </button>
-            )}
-          </span>
-        );
-      })}
-    </li>
   );
 }

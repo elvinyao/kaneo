@@ -1,8 +1,13 @@
 import type { Bar } from "./model.js";
 
+export type Lane = { bar: Bar; lane: number };
+
 // Stack overlapping bars into the fewest lanes, earliest start first.
-export function assignLanes(bars: readonly Bar[]) {
-  const laneOf = new Map<string, number>();
+export function assignLanes(bars: readonly Bar[]): {
+  lanes: Lane[];
+  count: number;
+} {
+  const lanes: Lane[] = [];
   const laneEnds: number[] = [];
   for (const bar of [...bars].sort((a, b) => a.start - b.start)) {
     let lane = laneEnds.findIndex((end) => end < bar.start);
@@ -12,7 +17,7 @@ export function assignLanes(bars: readonly Bar[]) {
     } else {
       laneEnds[lane] = bar.end;
     }
-    laneOf.set(bar.id, lane);
+    lanes.push({ bar, lane });
   }
-  return { laneOf, count: Math.max(1, laneEnds.length) };
+  return { lanes, count: Math.max(1, laneEnds.length) };
 }

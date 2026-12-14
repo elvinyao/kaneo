@@ -1,4 +1,4 @@
-import { assignLanes } from "./lanes.js";
+import { assignLanes, type Lane } from "./lanes.js";
 import type { Bar, Frame, Item, Model } from "./model.js";
 
 export const HEADER_HEIGHT = 44;
@@ -21,11 +21,14 @@ export type Row =
       item: Item;
       frame: Frame | null;
       expanded: boolean;
-      laneOf: Map<string, number>;
+      // Sub-tasks drawn inside a closed row, each in its lane.
+      lanes: Lane[];
+      // The period box the row draws in; it spans the item's sub-task rows.
+      box: ItemBox;
       y: number;
       h: number;
     }
-  | { kind: "kid"; kid: Bar; item: Item; y: number; h: number }
+  | { kind: "kid"; kid: Bar; item: Item; box: ItemBox; y: number; h: number }
   | { kind: "blank"; frame: Frame | null; y: number; h: number };
 
 export type FrameBox = { frame: Frame; top: number; bottom: number };
@@ -50,7 +53,8 @@ export function layoutRows(model: Model, options: Options) {
   let y = HEADER_HEIGHT;
 
   const pushItem = (item: Item, frame: Frame | null) => {
-    const top = y;
+    const box: ItemBox = { item, frame, top: y, bottom: y };
+    itemBoxes.push(box);
     const expanded = options.expanded.has(item.id) && item.kids.length > 0;
     if (expanded) {
       rows.push({
@@ -58,24 +62,34 @@ export function layoutRows(model: Model, options: Options) {
         item,
         frame,
         expanded,
-        laneOf: new Map(),
+        lanes: [],
+        box,
         y,
         h: EXPANDED_HEAD,
       });
       y += EXPANDED_HEAD;
       for (const kid of item.kids) {
-        rows.push({ kind: "kid", kid, item, y, h: KID_ROW_HEIGHT });
+        rows.push({ kind: "kid", kid, item, box, y, h: KID_ROW_HEIGHT });
         y += KID_ROW_HEIGHT;
       }
       y += 4;
     } else {
-      const { laneOf, count } = assignLanes(item.kids);
+      const { lanes: kidLanes, count } = assignLanes(item.kids);
       const lanes = item.kids.length > 0 ? count : 1;
       const h = Math.max(MIN_ITEM_HEIGHT, BOX_GRIP + lanes * LANE_HEIGHT + 8);
-      rows.push({ kind: "item", item, frame, expanded, laneOf, y, h });
+      rows.push({
+        kind: "item",
+        item,
+        frame,
+        expanded,
+        lanes: kidLanes,
+        box,
+        y,
+        h,
+      });
       y += h;
     }
-    itemBoxes.push({ item, frame, top, bottom: y });
+    box.bottom = y;
   };
   const pushBlank = (frame: Frame | null) => {
     if (!options.blanks) return;

@@ -35,3 +35,10 @@ describe("placeRow", () => {
     expect(placeRow(groups, "b", { sprintId: "s1", index: 2 })).toBeNull();
   });
 });
+
+describe("placeRow with stale input", () => {
+  it("returns null for an unknown row or Sprint", () => {
+    expect(placeRow(groups, "gone", { sprintId: null, index: 0 })).toBeNull();
+    expect(placeRow(groups, "a", { sprintId: "gone", index: 0 })).toBeNull();
+  });
+});

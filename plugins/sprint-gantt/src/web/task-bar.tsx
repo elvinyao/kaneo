@@ -5,6 +5,8 @@ import type { Bar } from "./model.js";
 type Props = {
   bar: Bar;
   kind: "item" | "kid";
+  // What holds the bar in: the parent of a sub-task, the Sprint of a row.
+  container: string;
   x: number;
   width: number;
   y: number;
@@ -21,6 +23,7 @@ const fit = (text: string, width: number) => {
 export function TaskBar({
   bar,
   kind,
+  container,
   x,
   width,
   y,
@@ -40,6 +43,7 @@ export function TaskBar({
         data-hit="bar"
         data-kind={kind}
         data-id={bar.id}
+        data-container={container}
         x={x}
         y={y}
         width={width}

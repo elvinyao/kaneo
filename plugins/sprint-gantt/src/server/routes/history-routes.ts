@@ -18,10 +18,11 @@ export function registerHistoryRoutes(kaneo: Kaneo) {
   const { routes, guard } = kaneo;
   const canRead = guard.project("projectId", { project: ["read"] });
   const canEdit = guard.project("projectId", { task: ["update"] });
-  type Ctx = Context<PluginEnv>;
+  // Every route below sits under /projects/:projectId.
+  type Ctx = Context<PluginEnv, "/projects/:projectId">;
   const history = (c: Ctx) =>
     historyStore(kaneo, c.get("workspaceId"), c.get("userId"));
-  const project = (c: Ctx) => c.req.param("projectId") ?? "";
+  const project = (c: Ctx) => c.req.param("projectId");
 
   routes.get("/projects/:projectId/history", canRead, async (c) =>
     c.json(await history(c).days(project(c))),

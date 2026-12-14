@@ -75,3 +75,13 @@ describe("layoutRows", () => {
     ]);
   });
 });
+
+describe("layoutRows without loose rows", () => {
+  it("draws no divider when nothing sits outside the Sprints", () => {
+    const r = layoutRows(
+      { ...model, loose: [] },
+      { expanded: none, collapsed: none, blanks: false },
+    );
+    expect(kinds(r.rows)).toEqual(["frame", "item"]);
+  });
+});

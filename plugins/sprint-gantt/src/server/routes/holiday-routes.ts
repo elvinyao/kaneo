@@ -7,8 +7,8 @@ import type { Kaneo } from "../context.js";
 import { holidayStore } from "../holiday-store.js";
 import { invalid, parse } from "./parse.js";
 
-const isSet = (value: string | undefined): value is HolidaySet =>
-  (HOLIDAY_SETS as readonly string[]).includes(value ?? "");
+const isSet = (value: string): value is HolidaySet =>
+  (HOLIDAY_SETS as readonly string[]).includes(value);
 
 export function registerHolidayRoutes(kaneo: Kaneo) {
   const { routes, guard } = kaneo;

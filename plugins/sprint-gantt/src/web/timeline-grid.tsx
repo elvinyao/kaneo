@@ -21,6 +21,8 @@ export function TimelineGrid({
   height,
 }: Props) {
   const ticks = headerTicks(scale, view);
+  // A line where hidden days were taken out.
+  const shown = new Set(scale.days);
   const body = { y: HEADER_HEIGHT, height: height - HEADER_HEIGHT };
   const todayIndex = scale.days.indexOf(today);
   const first = scale.days[0];
@@ -55,7 +57,7 @@ export function TimelineGrid({
         )}
       {scale.hidesOffDays &&
         scale.days.map((d, i) =>
-          i > 0 && d - (scale.days[i - 1] ?? d) > 1 ? (
+          i > 0 && !shown.has(d - 1) ? (
             <line
               key={d}
               className="ksg-gap"

@@ -69,13 +69,10 @@ export function applyDrag(
   n: number,
   shift: Shift,
 ): Model | null {
-  const before = locate(model, target);
-  if (!before) return null;
-  const strict = isValid(before, target.mode);
-
   const next = structuredClone(model);
   const at = locate(next, target);
   if (!at) return null;
+  const strict = isValid(at, target.mode);
   if (at.kind === "frame") moveBar(at.frame, target.mode, n, shift);
   if (at.kind === "kid") moveBar(at.kid, target.mode, n, shift);
   if (at.kind === "item") {

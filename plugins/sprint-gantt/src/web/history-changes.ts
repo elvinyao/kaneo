@@ -1,6 +1,6 @@
 import type { PluginTask } from "@kaneo/plugin-sdk/web";
 import { dayFromYmd, isoFromDay, ymdFromDay } from "../shared/day.js";
-import type { TaskChange, TaskState, Version } from "../shared/history.js";
+import type { ChangeSpan, TaskState, Version } from "../shared/history.js";
 import type { Bar, Model } from "./model.js";
 
 const bars = (m: Model): Bar[] =>
@@ -14,8 +14,23 @@ const span = (b: Bar) => ({
   end: ymdFromDay(b.end),
 });
 
+// Dates to put a task back to, from a version or a logged change.
+export type RestoreTarget = {
+  id: string;
+  title: string;
+  to: { start: string; end: string };
+};
+
+// A change the gantt writes: it always ends on two known dates.
+export type DatedChange = {
+  id: string;
+  title: string;
+  from: ChangeSpan | null;
+  to: { start: string; end: string };
+};
+
 // History entries for every task whose dates differ between two models.
-export function describeChanges(before: Model, after: Model): TaskChange[] {
+export function describeChanges(before: Model, after: Model): DatedChange[] {
   const old = new Map(bars(before).map((b) => [b.id, b]));
   return bars(after).flatMap((b) => {
     const was = old.get(b.id);

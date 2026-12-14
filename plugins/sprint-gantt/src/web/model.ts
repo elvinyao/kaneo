@@ -71,12 +71,13 @@ export function buildModel({ tasks, relations, plan, statusOf }: Input): Model {
   for (const bar of bars.values()) {
     if (!parentOf.has(bar.id)) items.set(bar.id, { ...bar, kids: [] });
   }
-  for (const [kidId, parentId] of parentOf) {
+  for (const bar of bars.values()) {
+    const parentId = parentOf.get(bar.id);
+    if (parentId === undefined) continue;
     const parent = items.get(parentId);
-    const kid = bars.get(kidId);
     // Only two task levels: a grandchild is shown as its own top-level row.
-    if (parent && kid) parent.kids.push(kid);
-    else if (kid && !items.has(kidId)) items.set(kidId, { ...kid, kids: [] });
+    if (parent) parent.kids.push(bar);
+    else items.set(bar.id, { ...bar, kids: [] });
   }
   for (const item of items.values())
     item.kids.sort((a, b) => a.start - b.start);

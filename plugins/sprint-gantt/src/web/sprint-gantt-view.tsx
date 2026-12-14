@@ -6,19 +6,20 @@ import {
 } from "@kaneo/plugin-sdk/web";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { dayFromYmd, partsOf, today, ymdFromDay } from "../shared/day.js";
-import type { TaskChange } from "../shared/history.js";
+import type { Version } from "../shared/history.js";
 import { makeCalendar } from "./calendar.js";
 import { outOfBounds, overflowingBoxes } from "./drag-rules.js";
 import { HistoryDialog } from "./history-dialog.js";
 import {
   describeChanges,
+  type RestoreTarget,
   snapshotOf,
   versionTasks,
 } from "./history-changes.js";
 import { JP_HOLIDAYS } from "./jp-holidays.js";
 import { layoutRows } from "./layout.js";
 import { LeftColumn } from "./left-column.js";
-import { buildModel, type Model } from "./model.js";
+import { buildModel } from "./model.js";
 import { placeRow } from "./place-row.js";
 import { pullBack } from "./pull-back.js";
 import { rowGroups } from "./row-drop.js";
@@ -52,18 +53,11 @@ const span = (b: { start: number; end: number }) => ({
   start: ymdFromDay(b.start),
   end: ymdFromDay(b.end),
 });
-
-function findBar(model: Model, id: string) {
-  for (const item of [
-    ...model.frames.flatMap((f) => f.items),
-    ...model.loose,
-  ]) {
-    if (item.id === id) return item;
-    const kid = item.kids.find((k) => k.id === id);
-    if (kid) return kid;
-  }
-  return null;
-}
+// Just the dates of a saved task, without its title.
+const datesOf = (s: { start: string; end: string }) => ({
+  start: s.start,
+  end: s.end,
+});
 
 export function SprintGanttView({ workspaceId, projectId }: ProjectViewProps) {
   const t = useT();
@@ -89,7 +83,7 @@ export function SprintGanttView({ workspaceId, projectId }: ProjectViewProps) {
   const [page, setPage] = useState(0);
   const [dialog, setDialog] = useState<Dialog>(null);
   const [pastId, setPastId] = useState<string | null>(null);
-  const [width, containerRef] = useWidth<HTMLDivElement>();
+  const [width, containerRef] = useWidth<HTMLElement>();
   const past = useVersion(projectId, pastId);
 
   const now = today();
@@ -214,24 +208,21 @@ export function SprintGanttView({ workspaceId, projectId }: ProjectViewProps) {
     void historyApi.saveDaily(snapshotOf(live)).catch(() => undefined);
   }, [live, data.canEdit, data.isLoading, historyApi]);
 
-  // Tasks whose dates in the version shown differ from today's.
-  const changedIds = useMemo(() => {
-    const ids = new Set<string>();
-    if (!past.data || !live) return ids;
-    for (const [id, saved] of Object.entries(past.data.tasks)) {
-      const bar = findBar(live, id);
-      const now = bar ? span(bar) : null;
-      if (
-        now &&
-        saved.start &&
-        saved.end &&
-        (now.start !== saved.start || now.end !== saved.end)
-      ) {
-        ids.add(id);
+  // Today's dates of every dated task, to compare versions against.
+  const current = useMemo(() => (live ? snapshotOf(live) : {}), [live]);
+
+  // Tasks of the version shown whose dates differ from today's. Tasks deleted
+  // since then cannot be put back.
+  const changed = useMemo(() => {
+    const targets = new Map<string, RestoreTarget>();
+    for (const [id, saved] of Object.entries(past.data?.tasks ?? {})) {
+      const now = current[id];
+      if (now && (now.start !== saved.start || now.end !== saved.end)) {
+        targets.set(id, { id, title: saved.title, to: datesOf(saved) });
       }
     }
-    return ids;
-  }, [past.data, live]);
+    return targets;
+  }, [past.data, current]);
 
   const kindOf = (taskId: string): Kind => {
     const kind = data.kinds.get(taskId);
@@ -246,17 +237,24 @@ export function SprintGanttView({ workspaceId, projectId }: ProjectViewProps) {
   const nameOf = (userId: string | null) =>
     userId ? (data.members.get(userId) ?? "") : "";
 
-  const restore = (
-    targets: { id: string; title: string; to: TaskChange["to"] }[],
-  ) => {
+  const restore = (targets: RestoreTarget[]) => {
     const changes = targets.flatMap(({ id, title, to }) => {
-      const bar = live ? findBar(live, id) : null;
-      const from = bar ? span(bar) : null;
-      return from && to && (from.start !== to.start || from.end !== to.end)
-        ? [{ id, title, from, to }]
+      const from = current[id];
+      return from && (from.start !== to.start || from.end !== to.end)
+        ? [{ id, title, from: datesOf(from), to }]
         : [];
     });
     return writeTasks("restore", changes);
+  };
+  const restoreAll = (version: Version) => async () => {
+    await restore(
+      Object.entries(version.tasks).map(([id, s]) => ({
+        id,
+        title: s.title,
+        to: datesOf(s),
+      })),
+    );
+    if (await planApi.restorePlan(version.id)) setPastId(null);
   };
 
   if (data.error)
@@ -310,21 +308,7 @@ export function SprintGanttView({ workspaceId, projectId }: ProjectViewProps) {
                 name:
                   past.data?.name ?? past.data?.id.replace("daily-", "") ?? "…",
                 onRestoreAll:
-                  data.canAdmin && past.data
-                    ? async () => {
-                        const version = past.data;
-                        if (!version) return;
-                        await restore(
-                          Object.entries(version.tasks).map(([id, s]) => ({
-                            id,
-                            title: s.title,
-                            to: { start: s.start, end: s.end },
-                          })),
-                        );
-                        if (await planApi.restorePlan(version.id))
-                          setPastId(null);
-                      }
-                    : null,
+                  data.canAdmin && past.data ? restoreAll(past.data) : null,
                 onLeave: () => setPastId(null),
               }
             : null
@@ -348,29 +332,21 @@ export function SprintGanttView({ workspaceId, projectId }: ProjectViewProps) {
                 : null
             }
             onDropRow={(id, drop) => {
-              const placed = live ? placeRow(rowGroups(live), id, drop) : null;
+              const placed = placeRow(rowGroups(shown), id, drop);
               if (!placed) return;
               void (placed.moved
                 ? planApi.setMembership(id, placed.sprintId, placed.order)
                 : planApi.setOrder(placed.order));
             }}
-            onRestoreTask={
-              showingPast && data.canEdit && past.data
-                ? {
-                    ids: changedIds,
-                    run: (id) => {
-                      const saved = past.data?.tasks[id];
-                      if (saved)
-                        void restore([
-                          {
-                            id,
-                            title: saved.title,
-                            to: { start: saved.start, end: saved.end },
-                          },
-                        ]);
-                    },
-                  }
-                : null
+            restore={
+              new Map(
+                data.canEdit
+                  ? [...changed].map(([id, target]) => [
+                      id,
+                      () => void restore([target]),
+                    ])
+                  : [],
+              )
             }
             t={t}
           />
@@ -405,10 +381,10 @@ export function SprintGanttView({ workspaceId, projectId }: ProjectViewProps) {
           t={t}
         />
       )}
-      {dialog?.type === "statusGroups" && (
+      {dialog?.type === "statusGroups" && data.plan && (
         <StatusGroupsDialog
           columns={data.columns}
-          groups={data.plan?.statusGroups ?? {}}
+          groups={data.plan.statusGroups}
           onSave={planApi.setStatusGroups}
           onClose={() => setDialog(null)}
           t={t}
@@ -424,16 +400,12 @@ export function SprintGanttView({ workspaceId, projectId }: ProjectViewProps) {
             setPastId(id);
             setDialog(null);
           }}
-          onSaveVersion={(name) =>
-            live
-              ? historyApi.saveNamed(name, snapshotOf(live))
-              : Promise.resolve()
+          onSaveVersion={
+            data.canEdit && live
+              ? (name) => historyApi.saveNamed(name, snapshotOf(live))
+              : null
           }
-          onRestoreChange={(change) =>
-            void restore([
-              { id: change.id, title: change.title, to: change.from },
-            ])
-          }
+          onRestoreChange={(target) => void restore([target])}
           onClose={() => setDialog(null)}
           t={t}
         />

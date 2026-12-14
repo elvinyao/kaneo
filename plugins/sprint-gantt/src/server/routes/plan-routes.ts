@@ -19,10 +19,11 @@ export function registerPlanRoutes(kaneo: Kaneo) {
   const canAdmin = guard.project("projectId", {
     workspace: ["manage_settings"],
   });
-  type Ctx = Context<PluginEnv>;
+  // Every route below sits under /projects/:projectId.
+  type Ctx = Context<PluginEnv, "/projects/:projectId">;
   const store = (c: Ctx) =>
     planStore(kaneo, c.get("workspaceId"), c.get("userId"));
-  const project = (c: Ctx) => c.req.param("projectId") ?? "";
+  const project = (c: Ctx) => c.req.param("projectId");
 
   routes.get("/projects/:projectId/plan", canRead, async (c) =>
     c.json(await store(c).read(project(c))),

@@ -50,3 +50,16 @@ describe("pullBack", () => {
     expect(byId.has("ok")).toBe(false);
   });
 });
+
+describe("pullBack outside Sprints", () => {
+  it("fits sub-tasks into a row that belongs to no Sprint", () => {
+    const m: Model = {
+      frames: [],
+      loose: [{ ...bar("p", 10, 20), kids: [bar("k", 18, 24)] }],
+      undated: 0,
+    };
+    const back = pullBack(m);
+    expect(back.loose[0]?.kids[0]).toMatchObject({ start: 14, end: 20 });
+    expect(back.loose[0]).toMatchObject({ start: 10, end: 20 });
+  });
+});

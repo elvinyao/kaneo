@@ -61,3 +61,58 @@ describe("history helpers", () => {
     expect(p?.title).toBe("P");
   });
 });
+
+describe("history helpers across Sprints", () => {
+  it("covers bars in Sprints, new tasks, and today's details of live tasks", () => {
+    const inSprint: Model = {
+      frames: [
+        {
+          id: "s",
+          name: "S",
+          start: d("2026-12-01"),
+          end: d("2026-12-31"),
+          items: [{ ...bar("t", "2026-12-01", "2026-12-02"), kids: [] }],
+        },
+      ],
+      loose: [],
+      undated: 0,
+    };
+    expect(describeChanges({ ...inSprint, frames: [] }, inSprint)).toEqual([
+      {
+        id: "t",
+        title: "T",
+        from: null,
+        to: { start: "2026-12-01", end: "2026-12-02" },
+      },
+    ]);
+    const version: Version = {
+      id: "v",
+      kind: "daily",
+      name: null,
+      at: "",
+      userId: null,
+      tasks: snapshotOf(inSprint),
+      plan: emptyPlan(),
+    };
+    const live = {
+      id: "t",
+      projectId: "proj",
+      number: 7,
+      title: "Renamed",
+      description: null,
+      status: "done",
+      priority: "high",
+      assigneeId: "u1",
+      assigneeName: "Sato",
+      startDate: null,
+      dueDate: null,
+    };
+    expect(versionTasks(version, [live], "proj")[0]).toMatchObject({
+      number: 7,
+      title: "T",
+      status: "done",
+      priority: "high",
+      assigneeName: "Sato",
+    });
+  });
+});

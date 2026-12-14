@@ -6,6 +6,24 @@ const buildDependencies = {
 } as const;
 
 export default defineConfig({
+  test: {
+    include: ["src/**/*.test.{ts,tsx}"],
+    coverage: {
+      provider: "v8",
+      include: ["src/**"],
+      // Type-only modules, styles and the fake Kaneo host used by the tests.
+      exclude: [
+        "src/**/*.test.{ts,tsx}",
+        "src/**/*.d.ts",
+        "src/**/*.css",
+        "src/server/context.ts",
+        "src/server/fake-kaneo.ts",
+        "src/web/test-*.{ts,tsx}",
+      ],
+      // Every line and branch is tested; a change that drops this fails.
+      thresholds: { 100: true },
+    },
+  },
   run: {
     tasks: {
       compile: {

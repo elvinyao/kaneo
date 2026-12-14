@@ -42,6 +42,8 @@ export type Scale = {
   days: number[];
   pxPerDay: number;
   x(day: number): number;
+  // The shown day under a point; the nearest one past either end.
+  dayAt(x: number): number;
   hidesOffDays: boolean;
 };
 
@@ -56,20 +58,20 @@ export function buildScale(
     if (!(hideOffDays && calendar.isOff(d))) days.push(d);
   }
   const pxPerDay = width / Math.max(days.length, 1);
+  // A hidden day sits where the next shown day starts.
   const indexOf = (day: number) => {
-    let lo = 0;
-    let hi = days.length;
-    while (lo < hi) {
-      const mid = (lo + hi) >> 1;
-      if ((days[mid] ?? Number.POSITIVE_INFINITY) < day) lo = mid + 1;
-      else hi = mid;
-    }
-    return lo;
+    const index = days.findIndex((d) => d >= day);
+    return index === -1 ? days.length : index;
   };
   return {
     days,
     pxPerDay,
     x: (day) => indexOf(day) * pxPerDay,
+    // With every day hidden (a holiday list covering the whole range), the
+    // range's first day still gives new tasks a sensible date.
+    dayAt: (x) =>
+      days[Math.min(Math.max(Math.floor(x / pxPerDay), 0), days.length - 1)] ??
+      range.from,
     hidesOffDays: hideOffDays,
   };
 }

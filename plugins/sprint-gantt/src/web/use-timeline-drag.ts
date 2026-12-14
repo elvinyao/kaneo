@@ -18,8 +18,11 @@ type Press =
   | {
       type: "drag";
       target: DragTarget;
+      // The box highlighted when the drag is held back.
+      container: string;
       x0: number;
       base: Model;
+      draft: Model;
       moved: boolean;
     }
   | {
@@ -45,32 +48,15 @@ type Options = {
   onOpen: (taskId: string) => void;
 };
 
-// The box a dragged bar is held inside, highlighted when the drag is clamped.
-function containerOf(model: Model, target: DragTarget): string {
-  if (target.kind === "frame") return target.id;
-  for (const frame of [...model.frames, { id: null, items: model.loose }]) {
-    for (const item of frame.items) {
-      if (target.kind === "item" && item.id === target.id) {
-        return target.mode === "move" ? (frame.id ?? item.id) : item.id;
-      }
-      if (item.kids.some((k) => k.id === target.id)) return item.id;
-    }
-  }
-  return target.id;
-}
-
+// The Sprint or parent box a new task is drawn inside, if any.
 function boundsOf(model: Model, where: CreateWhere) {
-  if (where.kind === "item") {
-    const frame = model.frames.find((f) => f.id === where.sprintId);
-    return frame ? { start: frame.start, end: frame.end } : null;
-  }
-  for (const item of [
-    ...model.frames.flatMap((f) => f.items),
-    ...model.loose,
-  ]) {
-    if (item.id === where.parentId) return { start: item.start, end: item.end };
-  }
-  return null;
+  const box =
+    where.kind === "item"
+      ? model.frames.find((f) => f.id === where.sprintId)
+      : [...model.frames.flatMap((f) => f.items), ...model.loose].find(
+          (i) => i.id === where.parentId,
+        );
+  return box ? { start: box.start, end: box.end } : null;
 }
 
 const clampTo = (day: number, b: { start: number; end: number } | null) =>
@@ -78,22 +64,18 @@ const clampTo = (day: number, b: { start: number; end: number } | null) =>
 
 export function useTimelineDrag(o: Options) {
   const press = useRef<Press | null>(null);
-  const latest = useRef<Model | null>(null);
   const [draft, setDraft] = useState<Model | null>(null);
   const [ghost, setGhost] = useState<Ghost | null>(null);
   const [hitId, setHitId] = useState<string | null>(null);
 
-  const dayAt = (svg: Element, clientX: number) => {
-    const x = clientX - svg.getBoundingClientRect().left;
-    const i = Math.floor(x / o.scale.pxPerDay);
-    const days = o.scale.days;
-    return days[Math.min(Math.max(i, 0), days.length - 1)] ?? 0;
-  };
+  const dayAt = (svg: Element, clientX: number) =>
+    o.scale.dayAt(clientX - svg.getBoundingClientRect().left);
 
   const onPointerDown = (e: PointerEvent<SVGSVGElement>) => {
     const el = (e.target as Element).closest<SVGElement>("[data-hit]");
-    if (!el || !o.model || e.button !== 0) return;
-    const { hit = "", id = "", mode, frame } = el.dataset;
+    const model = o.model;
+    if (!el || !model || e.button !== 0) return;
+    const { hit, id = "", mode, frame, kind, container } = el.dataset;
     const rect = el.getBoundingClientRect();
     const svgTop = e.currentTarget.getBoundingClientRect().top;
     const edge: DragMode | null =
@@ -103,15 +85,45 @@ export function useTimelineDrag(o: Options) {
           ? "end"
           : null;
 
-    let next: Press | null = null;
+    // A sub-task is held by its parent; a row's move by its Sprint, and a
+    // change of its own length by its sub-tasks.
+    const drag = (target: DragTarget): Press => ({
+      type: "drag",
+      target,
+      container:
+        (kind === "kid" || target.mode === "move") && container
+          ? container
+          : id,
+      x0: e.clientX,
+      base: model,
+      draft: model,
+      moved: false,
+    });
+    const create = (where: CreateWhere): Press => {
+      const bounds = boundsOf(model, where);
+      const day = clampTo(dayAt(e.currentTarget, e.clientX), bounds);
+      return {
+        type: "create",
+        where,
+        from: day,
+        to: day,
+        bounds,
+        top: rect.top - svgTop + 3,
+        height: Math.min(rect.height - 6, 18),
+        x0: e.clientX,
+        moved: false,
+      };
+    };
+
+    // People who may not edit only see bars and boxes, and open them.
+    let next: Press;
     if (!o.canEdit) {
-      if (hit === "bar" || hit === "box")
-        next = { type: "open", id, x0: e.clientX };
+      next = { type: "open", id, x0: e.clientX };
     } else if (hit === "handle") {
       next = drag({ kind: "frame", id, mode: mode as DragMode });
     } else if (hit === "bar") {
       next = drag({
-        kind: el.dataset.kind as "item" | "kid",
+        kind: kind as "item" | "kid",
         id,
         mode: edge ?? "move",
       });
@@ -120,35 +132,13 @@ export function useTimelineDrag(o: Options) {
       next =
         edge || onGrip
           ? drag({ kind: "item", id, mode: edge ?? "move" })
-          : create({ kind: "kid", parentId: id }, rect, svgTop);
-    } else if (hit === "blank") {
-      next = create({ kind: "item", sprintId: frame || null }, rect, svgTop);
+          : create({ kind: "kid", parentId: id });
+    } else {
+      // An empty row: a new task in its Sprint, or outside any.
+      next = create({ kind: "item", sprintId: frame || null });
     }
-    if (!next) return;
     press.current = next;
     e.currentTarget.setPointerCapture(e.pointerId);
-
-    function drag(target: DragTarget): Press | null {
-      return o.model
-        ? { type: "drag", target, x0: e.clientX, base: o.model, moved: false }
-        : null;
-    }
-    function create(where: CreateWhere, r: DOMRect, top: number): Press | null {
-      if (!o.model) return null;
-      const bounds = boundsOf(o.model, where);
-      const day = clampTo(dayAt(e.currentTarget, e.clientX), bounds);
-      return {
-        type: "create",
-        where,
-        from: day,
-        to: day,
-        bounds,
-        top: r.top - top + 3,
-        height: Math.min(r.height - 6, 18),
-        x0: e.clientX,
-        moved: false,
-      };
-    }
   };
 
   const onPointerMove = (e: PointerEvent<SVGSVGElement>) => {
@@ -168,9 +158,9 @@ export function useTimelineDrag(o: Options) {
     }
     const n = Math.round((e.clientX - p.x0) / o.scale.pxPerDay);
     const result = clampDrag(p.base, p.target, n, o.calendar.shift);
-    latest.current = result.model;
+    p.draft = result.model;
     setDraft(result.model);
-    setHitId(result.applied !== n ? containerOf(p.base, p.target) : null);
+    setHitId(result.applied !== n ? p.container : null);
   };
 
   const finish = (commit: boolean) => {
@@ -189,8 +179,8 @@ export function useTimelineDrag(o: Options) {
         o.onCreate(Math.min(p.from, p.to), Math.max(p.from, p.to), p.where);
     } else if (!p.moved) {
       if (p.target.kind !== "frame") o.onOpen(p.target.id);
-    } else if (latest.current) {
-      o.onCommit(p.base, latest.current);
+    } else {
+      o.onCommit(p.base, p.draft);
       return; // the draft stays until the write lands
     }
     setDraft(null);

@@ -100,3 +100,28 @@ describe("dropAt", () => {
     expect(dropAt(layout, model, layout.height + 10)).toBeNull();
   });
 });
+
+describe("dropAt outside Sprints", () => {
+  it("puts a row last on the empty row below the loose rows", () => {
+    const blanks = layout.rows.filter((r) => r.kind === "blank");
+    const loose = blanks.at(-1);
+    expect(loose && drop(upper(loose))).toEqual({ sprintId: null, index: 1 });
+  });
+
+  it("uses the period box of an expanded row's sub-task", () => {
+    const withKids: Model = {
+      ...model,
+      loose: [{ ...bar("x"), kids: [bar("k1"), bar("k2")] }],
+    };
+    const open = layoutRows(withKids, {
+      expanded: new Set(["x"]),
+      collapsed: none,
+      blanks: false,
+    });
+    const lastKid = open.rows.filter((r) => r.kind === "kid").at(-1);
+    expect(lastKid && dropAt(open, withKids, lower(lastKid))).toMatchObject({
+      sprintId: null,
+      index: 1,
+    });
+  });
+});
