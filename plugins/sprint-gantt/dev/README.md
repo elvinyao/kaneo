@@ -50,7 +50,7 @@ AGENT_PORTS=5174 bash .agent/run.sh pnpm --filter @kaneo/web exec vp dev --host 
 bash .agent/run.sh sh -c 'cd plugins/sprint-gantt/dev && SEED_PASSWORD="$(sed -n "s/^PASSWORD=//p" demo-accounts.local.env)" KANEO_API=http://host.docker.internal:1337/api KANEO_ORIGIN=http://localhost:5174 node seed_demo.mjs'
 ```
 
-然后用管理员登录，到 Settings → Workspace → Plugins 打开 Sprint Gantt。项目视图菜单里就会出现 Sprint gantt。
+脚本会在示例工作区里打开 Sprint Gantt 插件，项目视图菜单里就会出现 Sprint gantt。
 
 ## 权限检查
 
@@ -58,6 +58,24 @@ bash .agent/run.sh sh -c 'cd plugins/sprint-gantt/dev && SEED_PASSWORD="$(sed -n
 
 ```bash
 bash .agent/run.sh sh -c 'cd plugins/sprint-gantt/dev && SEED_PASSWORD="$(sed -n "s/^PASSWORD=//p" demo-accounts.local.env)" KANEO_API=http://host.docker.internal:1337/api node check-permissions.mjs'
+```
+
+## 在全新实例上自动检查
+
+`integration.sh` 把上面的步骤连起来：打包安装插件、从源码启动 API、写入示例数据、运行权限检查，结束时停掉 API。CI 的「Permissions in a running Kaneo」就是运行这个脚本。数据库必须是空的；登录密钥和示例账号的密码每次随机生成，不会打印出来。
+
+本地运行时，先在开发用的数据库里建一个空库，用完删掉：
+
+```bash
+docker compose -f plugins/sprint-gantt/dev/compose.yml exec -T postgres psql -U kaneo -d kaneo -qc 'CREATE DATABASE kaneo_ci'
+```
+
+```bash
+bash .agent/run.sh sh -c '. plugins/sprint-gantt/dev/.env && DATABASE_URL="postgresql://kaneo:$POSTGRES_PASSWORD@host.docker.internal:5433/kaneo_ci" bash plugins/sprint-gantt/dev/integration.sh'
+```
+
+```bash
+docker compose -f plugins/sprint-gantt/dev/compose.yml exec -T postgres psql -U kaneo -d kaneo -qc 'DROP DATABASE kaneo_ci'
 ```
 
 ## 改了插件之后

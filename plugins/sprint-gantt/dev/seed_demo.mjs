@@ -77,6 +77,12 @@ for (const [key, , , role] of USERS) {
 }
 console.log("workspace ok");
 
+// Plugins that are not official start switched off in every workspace.
+await call("PUT", `/plugins/sprint-gantt/workspace/${ws.id}`, {
+  enabled: true,
+});
+console.log("plugin ok");
+
 const labels = {};
 async function label(name, color) {
   labels[name] ??= (

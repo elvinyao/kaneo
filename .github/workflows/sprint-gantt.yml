@@ -8,6 +8,9 @@ on:
     paths:
       - "plugins/sprint-gantt/**"
       - "packages/plugin-sdk/**"
+      # The plugin host and loader, for the run against a real Kaneo.
+      - "packages/plugin-loader/**"
+      - "apps/api/**"
       - "pnpm-lock.yaml"
       - "pnpm-workspace.yaml"
       - ".github/workflows/sprint-gantt.yml"
@@ -15,6 +18,9 @@ on:
     paths:
       - "plugins/sprint-gantt/**"
       - "packages/plugin-sdk/**"
+      # The plugin host and loader, for the run against a real Kaneo.
+      - "packages/plugin-loader/**"
+      - "apps/api/**"
       - "pnpm-lock.yaml"
       - "pnpm-workspace.yaml"
       - ".github/workflows/sprint-gantt.yml"
@@ -68,3 +74,49 @@ jobs:
 
       - name: Build
         run: pnpm --filter kaneo-plugin-sprint-gantt build
+
+  # The unit tests use a fake Kaneo. This job runs the plugin in Kaneo's real
+  # API and checks every route for anonymous, viewer, member and owner, so a
+  # change in Kaneo's permissions or plugin host shows up here.
+  live-kaneo:
+    name: Permissions in a running Kaneo
+    if: ${{ github.repository_owner != 'usekaneo' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: kaneo
+          POSTGRES_DB: kaneo
+          # A throwaway database that only this job can reach.
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports:
+          - 127.0.0.1:5432:5432
+        options: >-
+          --health-cmd "pg_isready -U kaneo -d kaneo"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - name: Setup Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: 24.23.0
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Seed and check permissions
+        env:
+          DATABASE_URL: postgresql://kaneo@localhost:5432/kaneo
+        run: bash plugins/sprint-gantt/dev/integration.sh
