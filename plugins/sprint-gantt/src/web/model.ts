@@ -1,8 +1,6 @@
 import type { PluginTask } from "@kaneo/plugin-sdk/web";
-import type { Plan } from "../shared/plan.js";
-import { dayFromIso, dayFromYmd } from "./day.js";
-
-export type StatusGroup = "todo" | "doing" | "done";
+import type { Plan, StatusGroup } from "../shared/plan.js";
+import { dayFromIso, dayFromYmd } from "../shared/day.js";
 
 export type Bar = {
   id: string;

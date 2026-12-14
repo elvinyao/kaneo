@@ -1,4 +1,4 @@
-import { partsOf } from "./day.js";
+import { partsOf } from "../shared/day.js";
 
 export type Calendar = {
   holidayName(day: number): string | undefined;

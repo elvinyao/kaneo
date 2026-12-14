@@ -1,74 +1,94 @@
 import {
   type ProjectViewProps,
   useOpenTask,
-  usePluginApi,
   useT,
-  useToast,
-  useUpdateTask,
 } from "@kaneo/plugin-sdk/web";
-import { useQueryClient } from "@tanstack/react-query";
-import { type PointerEvent, useMemo, useRef, useState } from "react";
-import type { Sprint } from "../shared/plan.js";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { dayFromYmd, partsOf, today, ymdFromDay } from "../shared/day.js";
+import type { TaskChange } from "../shared/history.js";
 import { makeCalendar } from "./calendar.js";
-import { dayFromYmd, isoFromDay, partsOf, today, ymdFromDay } from "./day.js";
+import { outOfBounds } from "./drag-rules.js";
+import { HistoryDialog } from "./history-dialog.js";
 import {
-  changedTasks,
-  clampDrag,
-  type DragMode,
-  type DragTarget,
-  outOfBounds,
-} from "./drag-rules.js";
+  describeChanges,
+  snapshotOf,
+  versionTasks,
+} from "./history-changes.js";
 import { JP_HOLIDAYS } from "./jp-holidays.js";
 import { layoutRows } from "./layout.js";
 import { LeftColumn } from "./left-column.js";
 import { buildModel, type Model } from "./model.js";
+import { placeRow } from "./place-row.js";
+import { pullBack } from "./pull-back.js";
+import { rowGroups } from "./row-drop.js";
 import { buildScale, rangeFor, type ViewScale } from "./scale.js";
+import { SprintDialog } from "./sprint-dialog.js";
 import { statusGroupOf } from "./status-group.js";
-import { Timeline } from "./timeline.js";
+import { StatusGroupsDialog } from "./status-groups-dialog.js";
+import { type Kind, Timeline } from "./timeline.js";
 import { Toolbar } from "./toolbar.js";
-import { planKey, useGanttData } from "./use-gantt-data.js";
+import { useCreateTask } from "./use-create-task.js";
+import { useGanttData } from "./use-gantt-data.js";
+import { useHistoryApi, useVersion } from "./use-history-api.js";
 import { useLocalSetting } from "./use-local-setting.js";
+import { usePlanApi } from "./use-plan-api.js";
+import { useTaskWriter } from "./use-task-writer.js";
+import { type CreateWhere, useTimelineDrag } from "./use-timeline-drag.js";
 import { useWidth } from "./use-width.js";
 
 const LEFT_WIDTH = 280;
 
-type Drag = { target: DragTarget; x0: number; base: Model; moved: boolean };
+type Dialog =
+  | { type: "sprint"; sprintId: string | null }
+  | { type: "history" }
+  | { type: "statusGroups" }
+  | null;
 
-// The box a dragged bar is held inside, highlighted when the drag is clamped.
-function containerOf(model: Model, target: DragTarget): string {
-  if (target.kind === "frame") return target.id;
-  for (const frame of [...model.frames, { id: null, items: model.loose }]) {
-    for (const item of frame.items) {
-      if (target.kind === "item" && item.id === target.id) {
-        return target.mode === "move" ? (frame.id ?? item.id) : item.id;
-      }
-      if (item.kids.some((k) => k.id === target.id)) return item.id;
-    }
+const toggled = (list: string[], id: string) =>
+  list.includes(id) ? list.filter((x) => x !== id) : [...list, id];
+
+const span = (b: { start: number; end: number }) => ({
+  start: ymdFromDay(b.start),
+  end: ymdFromDay(b.end),
+});
+
+function findBar(model: Model, id: string) {
+  for (const item of [
+    ...model.frames.flatMap((f) => f.items),
+    ...model.loose,
+  ]) {
+    if (item.id === id) return item;
+    const kid = item.kids.find((k) => k.id === id);
+    if (kid) return kid;
   }
-  return target.id;
+  return null;
 }
 
 export function SprintGanttView({ workspaceId, projectId }: ProjectViewProps) {
   const t = useT();
   const openTask = useOpenTask();
-  const updateTask = useUpdateTask();
-  const toast = useToast();
-  const api = usePluginApi();
-  const queryClient = useQueryClient();
   const data = useGanttData(workspaceId, projectId);
+  const planApi = usePlanApi(projectId);
+  const historyApi = useHistoryApi(projectId);
+  const writeTasks = useTaskWriter(projectId);
+  const createTask = useCreateTask(projectId);
 
-  const [view, setView] = useLocalSetting<ViewScale>(
-    `${workspaceId}:scale`,
-    "week",
+  const setting = (name: string) => `${workspaceId}:${name}`;
+  const [view, setView] = useLocalSetting<ViewScale>(setting("scale"), "week");
+  const [hideOff, setHideOff] = useLocalSetting(setting("hideOff"), true);
+  const [expandedList, setExpanded] = useLocalSetting<string[]>(
+    setting("expanded"),
+    [],
   );
-  const [hideOff, setHideOff] = useLocalSetting(`${workspaceId}:hideOff`, true);
+  const [collapsedList, setCollapsed] = useLocalSetting<string[]>(
+    setting("collapsed"),
+    [],
+  );
   const [page, setPage] = useState(0);
+  const [dialog, setDialog] = useState<Dialog>(null);
+  const [pastId, setPastId] = useState<string | null>(null);
   const [width, containerRef] = useWidth<HTMLDivElement>();
-  const [draft, setDraft] = useState<Model | null>(null);
-  const [hitId, setHitId] = useState<string | null>(null);
-  const [message, setMessage] = useState<string | null>(null);
-  const drag = useRef<Drag | null>(null);
-  const latest = useRef<Model | null>(null);
+  const past = useVersion(projectId, pastId);
 
   const now = today();
   const hides = view === "day" && hideOff;
@@ -76,38 +96,138 @@ export function SprintGanttView({ workspaceId, projectId }: ProjectViewProps) {
     const holidays = new Map<number, string>(
       JP_HOLIDAYS.map(([d, name]) => [dayFromYmd(d), name]),
     );
-    for (const h of data.holidays) holidays.set(dayFromYmd(h.date), h.name);
+    for (const h of [...data.holidays.statutory, ...data.holidays.company]) {
+      holidays.set(dayFromYmd(h.date), h.name);
+    }
     return makeCalendar(holidays, hides);
   }, [data.holidays, hides]);
 
-  const model = useMemo(
+  const statusOf = useMemo(
+    () => statusGroupOf(data.columns, data.plan?.statusGroups ?? {}),
+    [data.columns, data.plan?.statusGroups],
+  );
+  const live = useMemo(
     () =>
       data.plan
         ? buildModel({
             tasks: data.tasks,
             relations: data.relations,
             plan: data.plan,
-            statusOf: statusGroupOf(data.columns),
+            statusOf,
           })
         : null,
-    [data.tasks, data.relations, data.plan, data.columns],
+    [data.tasks, data.relations, data.plan, statusOf],
   );
-  const shown = draft ?? model;
-  const layout = useMemo(() => (shown ? layoutRows(shown) : null), [shown]);
-  const flagged = useMemo(
-    () => (shown ? outOfBounds(shown) : new Set<string>()),
-    [shown],
+  const pastModel = useMemo(
+    () =>
+      past.data
+        ? buildModel({
+            tasks: versionTasks(past.data, data.allTasks, projectId),
+            relations: data.relations,
+            plan: past.data.plan,
+            statusOf,
+          })
+        : null,
+    [past.data, data.allTasks, data.relations, projectId, statusOf],
   );
+  const showingPast = pastId !== null;
+  const model = showingPast ? pastModel : live;
+  const editable = data.canEdit && !showingPast;
+
   const timelineWidth = Math.max(width - LEFT_WIDTH, 320);
   const scale = useMemo(
     () => buildScale(rangeFor(view, now, page), calendar, hides, timelineWidth),
     [view, now, page, calendar, hides, timelineWidth],
   );
 
-  const refreshPlan = () =>
-    queryClient.invalidateQueries({ queryKey: planKey(projectId) });
-  const failed = () => toast.error(t("error.save"));
-  const kindOf = (taskId: string) => {
+  const drag = useTimelineDrag({
+    model,
+    scale,
+    calendar,
+    canEdit: editable,
+    onOpen: openTask,
+    onCommit: async (before, after) => {
+      const writes: Promise<unknown>[] = [
+        writeTasks("drag", describeChanges(before, after)),
+      ];
+      for (const frame of after.frames) {
+        const old = before.frames.find((f) => f.id === frame.id);
+        if (old && (old.start !== frame.start || old.end !== frame.end)) {
+          writes.push(
+            planApi.updateSprint(frame.id, {
+              name: frame.name,
+              ...span(frame),
+            }),
+          );
+        }
+      }
+      await Promise.all(writes);
+      drag.clearDraft();
+    },
+    onCreate: (start, end, where: CreateWhere) =>
+      void createTask({
+        start,
+        end,
+        status:
+          data.columns.find((c) => !c.isFinal)?.slug ??
+          data.columns[0]?.slug ??
+          "to-do",
+        kindFieldId: data.kindFieldId,
+        where:
+          where.kind === "kid"
+            ? {
+                kind: "kid",
+                parentId: where.parentId,
+                parentKind: data.kinds.get(where.parentId),
+              }
+            : where,
+      }),
+  });
+
+  const shown = drag.draft ?? model;
+  const expanded = useMemo(() => new Set(expandedList), [expandedList]);
+  const collapsed = useMemo(() => new Set(collapsedList), [collapsedList]);
+  const layout = useMemo(
+    () =>
+      shown
+        ? layoutRows(shown, { expanded, collapsed, blanks: editable })
+        : null,
+    [shown, expanded, collapsed, editable],
+  );
+  const flagged = useMemo(
+    () => (shown ? outOfBounds(shown) : new Set<string>()),
+    [shown],
+  );
+
+  // One snapshot a day, sent by whichever editor opens the gantt first.
+  const snapshotSent = useRef(false);
+  useEffect(() => {
+    if (!live || !data.canEdit || data.isLoading || snapshotSent.current)
+      return;
+    snapshotSent.current = true;
+    void historyApi.saveDaily(snapshotOf(live)).catch(() => undefined);
+  }, [live, data.canEdit, data.isLoading, historyApi]);
+
+  // Tasks whose dates in the version shown differ from today's.
+  const changedIds = useMemo(() => {
+    const ids = new Set<string>();
+    if (!past.data || !live) return ids;
+    for (const [id, saved] of Object.entries(past.data.tasks)) {
+      const bar = findBar(live, id);
+      const now = bar ? span(bar) : null;
+      if (
+        now &&
+        saved.start &&
+        saved.end &&
+        (now.start !== saved.start || now.end !== saved.end)
+      ) {
+        ids.add(id);
+      }
+    }
+    return ids;
+  }, [past.data, live]);
+
+  const kindOf = (taskId: string): Kind => {
     const kind = data.kinds.get(taskId);
     return kind === "テーマ"
       ? "theme"
@@ -115,125 +235,38 @@ export function SprintGanttView({ workspaceId, projectId }: ProjectViewProps) {
         ? "adhoc"
         : "other";
   };
+  const titleOf = (taskId: string, saved: string) =>
+    data.allTasks.find((x) => x.id === taskId)?.title ?? (saved || "—");
+  const nameOf = (userId: string | null) =>
+    userId ? (data.members.get(userId) ?? "") : "";
 
-  const sprintBody = (s: Sprint) => ({
-    name: s.name,
-    start: s.start,
-    end: s.end,
-  });
-  const addSprint = () => {
-    const name = window.prompt(t("sprint.namePrompt"), t("sprint.defaultName"));
-    if (!name) return;
-    const p = partsOf(now);
-    const start = dayFromYmd(
-      `${p.year}-${String(p.month).padStart(2, "0")}-01`,
-    );
-    api
-      .post(`/projects/${projectId}/sprints`, {
-        name,
-        start: ymdFromDay(start),
-        end: ymdFromDay(start + 59),
-      })
-      .then(refreshPlan, failed);
-  };
-  const renameSprint = (s: Sprint) => {
-    const name = window.prompt(t("sprint.namePrompt"), s.name);
-    if (!name) return;
-    api
-      .put(`/projects/${projectId}/sprints/${s.id}`, { ...sprintBody(s), name })
-      .then(refreshPlan, failed);
-  };
-  const removeSprint = (s: Sprint) => {
-    if (!window.confirm(t("sprint.removeConfirm", { name: s.name }))) return;
-    api
-      .delete(`/projects/${projectId}/sprints/${s.id}`)
-      .then(refreshPlan, failed);
-  };
-  const assign = (taskId: string, sprintId: string | null) =>
-    api
-      .put(`/projects/${projectId}/membership/${taskId}`, { sprintId })
-      .then(refreshPlan, failed);
-
-  const commit = (base: Model, after: Model) => {
-    const writes: Promise<unknown>[] = changedTasks(base, after).map((c) =>
-      updateTask(c.id, {
-        startDate: isoFromDay(c.start),
-        dueDate: isoFromDay(c.end),
-      }),
-    );
-    for (const frame of after.frames) {
-      const old = base.frames.find((f) => f.id === frame.id);
-      if (old && (old.start !== frame.start || old.end !== frame.end)) {
-        writes.push(
-          api.put(`/projects/${projectId}/sprints/${frame.id}`, {
-            name: frame.name,
-            start: ymdFromDay(frame.start),
-            end: ymdFromDay(frame.end),
-          }),
-        );
-      }
-    }
-    Promise.all(writes)
-      .then(refreshPlan, failed)
-      .finally(() => setDraft(null));
-  };
-
-  const onPointerDown = (e: PointerEvent<HTMLDivElement>) => {
-    const el = (e.target as Element).closest<SVGElement>("[data-kind]");
-    if (!el || !model) return;
-    const kind = el.dataset.kind as DragTarget["kind"];
-    let mode = (el.dataset.mode as DragMode | undefined) ?? "move";
-    if (kind !== "frame") {
-      const box = el.getBoundingClientRect();
-      if (box.width > 16 && e.clientX - box.left < 6) mode = "start";
-      else if (box.width > 16 && box.right - e.clientX < 6) mode = "end";
-    }
-    drag.current = {
-      target: { kind, id: el.dataset.id ?? "", mode },
-      x0: e.clientX,
-      base: model,
-      moved: false,
-    };
-    e.currentTarget.setPointerCapture(e.pointerId);
-  };
-
-  const onPointerMove = (e: PointerEvent<HTMLDivElement>) => {
-    const d = drag.current;
-    if (!d || !data.canEdit) return;
-    const n = Math.round((e.clientX - d.x0) / scale.pxPerDay);
-    if (n === 0 && !d.moved) return;
-    d.moved = true;
-    const result = clampDrag(d.base, d.target, n, calendar.shift);
-    latest.current = result.model;
-    setDraft(result.model);
-    const clamped = result.applied !== n;
-    setHitId(clamped ? containerOf(d.base, d.target) : null);
-    setMessage(clamped ? t("notice.clamped") : null);
-  };
-
-  const onPointerUp = () => {
-    const d = drag.current;
-    drag.current = null;
-    setHitId(null);
-    setMessage(null);
-    if (!d) return;
-    if (!d.moved) {
-      if (d.target.kind !== "frame") openTask(d.target.id);
-      return;
-    }
-    if (latest.current) commit(d.base, latest.current);
+  const restore = (
+    targets: { id: string; title: string; to: TaskChange["to"] }[],
+  ) => {
+    const changes = targets.flatMap(({ id, title, to }) => {
+      const bar = live ? findBar(live, id) : null;
+      const from = bar ? span(bar) : null;
+      return from && to && (from.start !== to.start || from.end !== to.end)
+        ? [{ id, title, from, to }]
+        : [];
+    });
+    return writeTasks("restore", changes);
   };
 
   if (data.error)
     return <p className="ksg-view ksg-muted">{t("error.load")}</p>;
 
-  const notices = [
-    message,
-    flagged.size > 0 ? t("notice.outOfBounds", { count: flagged.size }) : null,
-    shown && shown.undated > 0
-      ? t("notice.undated", { count: shown.undated })
-      : null,
-  ].filter((n): n is string => Boolean(n));
+  const sprintOf = (id: string | null) =>
+    data.plan?.sprints.find((s) => s.id === id) ?? null;
+  const editing = dialog?.type === "sprint" ? sprintOf(dialog.sprintId) : null;
+  const newSprint = () => {
+    const monday = now - ((partsOf(now).weekday + 6) % 7);
+    return {
+      name: "",
+      start: ymdFromDay(monday),
+      end: ymdFromDay(monday + 27),
+    };
+  };
 
   return (
     <section className="ksg-view" ref={containerRef}>
@@ -246,36 +279,98 @@ export function SprintGanttView({ workspaceId, projectId }: ProjectViewProps) {
         hideOff={hideOff}
         onHideOff={setHideOff}
         onPage={(delta) => setPage(delta === null ? 0 : page + delta)}
-        canEdit={data.canEdit}
-        onAddSprint={addSprint}
-        notices={notices}
+        onAddSprint={
+          editable ? () => setDialog({ type: "sprint", sprintId: null }) : null
+        }
+        outOfBounds={flagged.size}
+        onPullBack={
+          editable && live
+            ? () =>
+                void writeTasks(
+                  "pullBack",
+                  describeChanges(live, pullBack(live)),
+                )
+            : null
+        }
+        onHistory={() => setDialog({ type: "history" })}
+        onStatusGroups={
+          data.canAdmin && !showingPast
+            ? () => setDialog({ type: "statusGroups" })
+            : null
+        }
+        past={
+          showingPast
+            ? {
+                name:
+                  past.data?.name ?? past.data?.id.replace("daily-", "") ?? "…",
+                onRestoreAll:
+                  data.canAdmin && past.data
+                    ? async () => {
+                        const version = past.data;
+                        if (!version) return;
+                        await restore(
+                          Object.entries(version.tasks).map(([id, s]) => ({
+                            id,
+                            title: s.title,
+                            to: { start: s.start, end: s.end },
+                          })),
+                        );
+                        if (await planApi.restorePlan(version.id))
+                          setPastId(null);
+                      }
+                    : null,
+                onLeave: () => setPastId(null),
+              }
+            : null
+        }
         t={t}
       />
-      {layout && data.plan && !data.isLoading && (
+      {layout && shown && !data.isLoading && (
         <div className="ksg-body">
           <LeftColumn
-            rows={layout.rows}
-            height={layout.height}
-            sprints={data.plan.sprints}
-            canEdit={data.canEdit}
+            layout={layout}
+            model={shown}
+            canEdit={editable}
             kindOf={kindOf}
-            onOpen={openTask}
-            onAssign={assign}
-            onRename={renameSprint}
-            onRemove={removeSprint}
+            expanded={expanded}
+            onToggleRow={(id) => setExpanded(toggled(expandedList, id))}
+            onToggleSprint={(id) => setCollapsed(toggled(collapsedList, id))}
+            onOpenTask={openTask}
+            onEditSprint={
+              editable
+                ? (id) => setDialog({ type: "sprint", sprintId: id })
+                : null
+            }
+            onDropRow={(id, drop) => {
+              const placed = live ? placeRow(rowGroups(live), id, drop) : null;
+              if (!placed) return;
+              void (placed.moved
+                ? planApi.setMembership(id, placed.sprintId, placed.order)
+                : planApi.setOrder(placed.order));
+            }}
+            onRestoreTask={
+              showingPast && data.canEdit && past.data
+                ? {
+                    ids: changedIds,
+                    run: (id) => {
+                      const saved = past.data?.tasks[id];
+                      if (saved)
+                        void restore([
+                          {
+                            id,
+                            title: saved.title,
+                            to: { start: saved.start, end: saved.end },
+                          },
+                        ]);
+                    },
+                  }
+                : null
+            }
             t={t}
           />
-          <div
-            className={`ksg-canvas${data.canEdit ? " ksg-editable" : ""}`}
-            onPointerDown={onPointerDown}
-            onPointerMove={onPointerMove}
-            onPointerUp={onPointerUp}
-            onPointerCancel={onPointerUp}
-          >
+          <div className="ksg-canvas">
             <Timeline
-              rows={layout.rows}
-              frameBoxes={layout.frameBoxes}
-              height={layout.height}
+              layout={layout}
               width={timelineWidth}
               scale={scale}
               view={view}
@@ -283,12 +378,59 @@ export function SprintGanttView({ workspaceId, projectId }: ProjectViewProps) {
               today={now}
               kindOf={kindOf}
               flagged={flagged}
-              hitId={hitId}
-              canEdit={data.canEdit}
-              todayLabel={t("rows.today")}
+              hitId={drag.hitId}
+              ghost={drag.ghost}
+              editable={editable}
+              handlers={drag.handlers}
             />
           </div>
         </div>
+      )}
+      {dialog?.type === "sprint" && (
+        <SprintDialog
+          sprint={editing ?? newSprint()}
+          onSave={(fields) =>
+            editing
+              ? planApi.updateSprint(editing.id, fields)
+              : planApi.addSprint(fields)
+          }
+          onDelete={editing ? () => planApi.removeSprint(editing.id) : null}
+          onClose={() => setDialog(null)}
+          t={t}
+        />
+      )}
+      {dialog?.type === "statusGroups" && (
+        <StatusGroupsDialog
+          columns={data.columns}
+          groups={data.plan?.statusGroups ?? {}}
+          onSave={planApi.setStatusGroups}
+          onClose={() => setDialog(null)}
+          t={t}
+        />
+      )}
+      {dialog?.type === "history" && (
+        <HistoryDialog
+          projectId={projectId}
+          canEdit={data.canEdit}
+          titleOf={titleOf}
+          nameOf={nameOf}
+          onView={(id) => {
+            setPastId(id);
+            setDialog(null);
+          }}
+          onSaveVersion={(name) =>
+            live
+              ? historyApi.saveNamed(name, snapshotOf(live))
+              : Promise.resolve()
+          }
+          onRestoreChange={(change) =>
+            void restore([
+              { id: change.id, title: change.title, to: change.from },
+            ])
+          }
+          onClose={() => setDialog(null)}
+          t={t}
+        />
       )}
     </section>
   );

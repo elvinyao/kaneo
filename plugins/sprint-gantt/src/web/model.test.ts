@@ -1,6 +1,7 @@
 import type { PluginTask } from "@kaneo/plugin-sdk/web";
 import { describe, expect, it } from "vite-plus/test";
-import { dayFromYmd } from "./day.js";
+import { dayFromYmd } from "../shared/day.js";
+import { emptyPlan } from "../shared/plan.js";
 import { assignLanes } from "./lanes.js";
 import { buildModel } from "./model.js";
 
@@ -41,6 +42,7 @@ describe("buildModel", () => {
     task("undated", null, null),
   ];
   const plan = {
+    ...emptyPlan(),
     sprints: [
       { id: "s1", name: "Sprint", start: "2026-12-01", end: "2027-01-31" },
     ],

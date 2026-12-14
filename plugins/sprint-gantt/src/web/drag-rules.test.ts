@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 import { makeCalendar } from "./calendar.js";
-import { dayFromYmd as d } from "./day.js";
+import { dayFromYmd as d } from "../shared/day.js";
 import {
   applyDrag,
   changedTasks,

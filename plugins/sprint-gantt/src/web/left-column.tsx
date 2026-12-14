@@ -1,97 +1,185 @@
 import type { TranslateFunction } from "@kaneo/plugin-sdk/web";
-import type { Sprint } from "../shared/plan.js";
-import { shortLabel } from "./day.js";
-import { HEADER_HEIGHT, type Row } from "./layout.js";
+import {
+  ChevronDown,
+  ChevronRight,
+  GripVertical,
+  RotateCcw,
+} from "lucide-react";
+import { type PointerEvent, useRef, useState } from "react";
+import { HEADER_HEIGHT, type Layout } from "./layout.js";
+import type { Model } from "./model.js";
+import type { Drop } from "./place-row.js";
+import { dropAt } from "./row-drop.js";
+import type { Kind } from "./timeline.js";
 
 type Props = {
-  rows: Row[];
-  height: number;
-  sprints: Sprint[];
+  layout: Layout;
+  model: Model;
   canEdit: boolean;
-  kindOf: (taskId: string) => "theme" | "adhoc" | "other";
-  onOpen: (taskId: string) => void;
-  onAssign: (taskId: string, sprintId: string | null) => void;
-  onRename: (sprint: Sprint) => void;
-  onRemove: (sprint: Sprint) => void;
+  kindOf: (taskId: string) => Kind;
+  expanded: ReadonlySet<string>;
+  onToggleRow: (id: string) => void;
+  onToggleSprint: (id: string) => void;
+  onOpenTask: (id: string) => void;
+  onEditSprint: ((id: string) => void) | null;
+  onDropRow: (id: string, drop: Drop) => void;
+  // Set while a past version is shown, for people who may restore tasks.
+  // Only rows whose dates differ from today get the button.
+  onRestoreTask: { ids: ReadonlySet<string>; run: (id: string) => void } | null;
   t: TranslateFunction;
 };
 
+type Dragging = { id: string; drop: (Drop & { lineY: number }) | null };
+
 export function LeftColumn(props: Props) {
-  const { rows, t } = props;
-  const sprintOf = (id: string) => props.sprints.find((s) => s.id === id);
+  const { layout, t } = props;
+  const ref = useRef<HTMLDivElement>(null);
+  const [dragging, setDragging] = useState<Dragging | null>(null);
+
+  const yOf = (e: PointerEvent) =>
+    e.clientY - (ref.current?.getBoundingClientRect().top ?? 0);
+  const grip = (id: string) => ({
+    onPointerDown: (e: PointerEvent<HTMLButtonElement>) => {
+      e.currentTarget.setPointerCapture(e.pointerId);
+      setDragging({ id, drop: null });
+    },
+    onPointerMove: (e: PointerEvent) => {
+      if (dragging?.id === id) {
+        setDragging({ id, drop: dropAt(layout, props.model, yOf(e)) });
+      }
+    },
+    onPointerUp: () => {
+      if (dragging?.drop) props.onDropRow(id, dragging.drop);
+      setDragging(null);
+    },
+    onPointerCancel: () => setDragging(null),
+  });
+  const restore = (id: string) =>
+    props.onRestoreTask?.ids.has(id) && (
+      <button
+        type="button"
+        className="ksg-icon"
+        aria-label={t("history.restoreTask")}
+        title={t("history.restoreTask")}
+        onClick={() => props.onRestoreTask?.run(id)}
+      >
+        <RotateCcw size={13} />
+      </button>
+    );
+
   return (
-    <div className="ksg-left" style={{ height: props.height }}>
+    <div className="ksg-left" ref={ref} style={{ height: layout.height }}>
       <div className="ksg-left-header" style={{ height: HEADER_HEIGHT }} />
-      {rows.map((row) => {
+      {layout.rows.map((row) => {
         const style = { top: row.y, height: row.h };
-        if (row.kind === "outside") {
-          return (
-            <div key="outside" className="ksg-left-group" style={style}>
-              {t("rows.outsideSprints")}
-            </div>
-          );
-        }
-        if (row.kind === "frame") {
-          const sprint = sprintOf(row.frame.id);
-          return (
-            <div key={row.frame.id} className="ksg-left-group" style={style}>
-              <span className="ksg-truncate">{row.frame.name}</span>
-              {props.canEdit && sprint && (
-                <span className="ksg-left-actions">
-                  <button type="button" onClick={() => props.onRename(sprint)}>
-                    {t("sprint.rename")}
-                  </button>
-                  <button type="button" onClick={() => props.onRemove(sprint)}>
-                    {t("sprint.remove")}
-                  </button>
-                </span>
-              )}
-            </div>
-          );
-        }
-        const { item } = row;
-        const kind = props.kindOf(item.id);
-        return (
-          <div key={item.id} className="ksg-left-item" style={style}>
-            <button
-              type="button"
-              className="ksg-left-title"
-              onClick={() => props.onOpen(item.id)}
-            >
-              <span className={`ksg-kind ksg-kind--${kind}`}>
-                {t(`kind.${kind}`)}
-              </span>
-              <span className="ksg-truncate">{item.title}</span>
-            </button>
-            <div className="ksg-left-meta">
-              <span className="ksg-truncate">
-                {[
-                  item.assigneeName,
-                  `${shortLabel(item.start)}–${shortLabel(item.end)}`,
-                ]
-                  .filter(Boolean)
-                  .join(" · ")}
-              </span>
-              {props.canEdit && (
-                <select
-                  aria-label={t("sprint.none")}
-                  value={row.frame?.id ?? ""}
-                  onChange={(e) =>
-                    props.onAssign(item.id, e.target.value || null)
-                  }
+        switch (row.kind) {
+          case "frame": {
+            const { frame, collapsed } = row;
+            return (
+              <div key={frame.id} className="ksg-left-group" style={style}>
+                <button
+                  type="button"
+                  className="ksg-icon"
+                  aria-expanded={!collapsed}
+                  aria-label={frame.name}
+                  onClick={() => props.onToggleSprint(frame.id)}
                 >
-                  <option value="">{t("sprint.none")}</option>
-                  {props.sprints.map((s) => (
-                    <option key={s.id} value={s.id}>
-                      {s.name}
-                    </option>
-                  ))}
-                </select>
-              )}
-            </div>
-          </div>
-        );
+                  {collapsed ? (
+                    <ChevronRight size={14} />
+                  ) : (
+                    <ChevronDown size={14} />
+                  )}
+                </button>
+                {props.onEditSprint ? (
+                  <button
+                    type="button"
+                    className="ksg-link ksg-truncate"
+                    onClick={() => props.onEditSprint?.(frame.id)}
+                  >
+                    {frame.name}
+                  </button>
+                ) : (
+                  <span className="ksg-truncate">{frame.name}</span>
+                )}
+              </div>
+            );
+          }
+          case "divider":
+            return (
+              <div key="divider" className="ksg-left-divider" style={style} />
+            );
+          case "blank":
+            return null;
+          case "kid":
+            return (
+              <div key={row.kid.id} className="ksg-left-kid" style={style}>
+                <button
+                  type="button"
+                  className="ksg-link ksg-truncate"
+                  onClick={() => props.onOpenTask(row.kid.id)}
+                >
+                  {row.kid.title}
+                </button>
+                {restore(row.kid.id)}
+              </div>
+            );
+          case "item": {
+            const { item } = row;
+            const kind = props.kindOf(item.id);
+            const open = props.expanded.has(item.id);
+            return (
+              <div
+                key={item.id}
+                className={`ksg-left-item${dragging?.id === item.id ? " ksg-dragging" : ""}`}
+                style={style}
+              >
+                {props.canEdit && (
+                  <button
+                    type="button"
+                    className="ksg-icon ksg-grip"
+                    aria-label={t("rows.move", { title: item.title })}
+                    {...grip(item.id)}
+                  >
+                    <GripVertical size={14} />
+                  </button>
+                )}
+                {item.kids.length > 0 ? (
+                  <button
+                    type="button"
+                    className="ksg-icon"
+                    aria-expanded={open}
+                    aria-label={item.title}
+                    onClick={() => props.onToggleRow(item.id)}
+                  >
+                    {open ? (
+                      <ChevronDown size={14} />
+                    ) : (
+                      <ChevronRight size={14} />
+                    )}
+                  </button>
+                ) : (
+                  <span className="ksg-icon-space" />
+                )}
+                <span
+                  className={`ksg-kind ksg-kind--${kind}`}
+                  title={t(`kind.${kind}`)}
+                />
+                <button
+                  type="button"
+                  className="ksg-link ksg-truncate"
+                  onClick={() => props.onOpenTask(item.id)}
+                >
+                  {item.title}
+                </button>
+                {restore(item.id)}
+              </div>
+            );
+          }
+        }
       })}
+      {dragging?.drop && (
+        <div className="ksg-drop-line" style={{ top: dragging.drop.lineY }} />
+      )}
     </div>
   );
 }

@@ -1,5 +1,6 @@
 import { defineWeb } from "@kaneo/plugin-sdk/web";
 import { GanttChartSquare } from "lucide-react";
+import { HolidaySettings } from "./web/holiday-settings.js";
 import { SprintGanttView } from "./web/sprint-gantt-view.js";
 import { translations } from "./web/translations.js";
 import "./web.css";
@@ -16,5 +17,6 @@ export default defineWeb({
       component: SprintGanttView,
     },
   ],
+  settingsPanel: HolidaySettings,
   translations,
 });

@@ -1,27 +1,48 @@
-import { emptyPlan, type Holiday, type Plan } from "../shared/plan.js";
+import { normalizePlan, type Plan } from "../shared/plan.js";
 import type { Kaneo } from "./context.js";
+import { historyStore } from "./history-store.js";
+import { withLock } from "./lock.js";
 
 const planKey = (projectId: string) => `plan:${projectId}`;
-const HOLIDAYS_KEY = "holidays";
 
-// Read-modify-write without a lock: fine for a small team, revisit before
-// several editors change the same project's plan at once.
-export function planStore(kaneo: Kaneo, workspaceId: string) {
+export type PlanUpdate =
+  | { status: "saved"; plan: Plan }
+  | { status: "conflict"; plan: Plan }
+  | { status: "missing"; plan: Plan };
+
+export function planStore(
+  kaneo: Kaneo,
+  workspaceId: string,
+  userId: string | null,
+) {
   const storage = kaneo.storage(workspaceId);
+  const read = async (projectId: string) =>
+    normalizePlan(await storage.get<Partial<Plan>>(planKey(projectId)));
+
   return {
-    async read(projectId: string): Promise<Plan> {
-      return (await storage.get<Plan>(planKey(projectId))) ?? emptyPlan();
-    },
-    async update(projectId: string, change: (plan: Plan) => Plan) {
-      const next = change(await this.read(projectId));
-      await storage.set(planKey(projectId), next);
-      return next;
-    },
-    async holidays(): Promise<Holiday[]> {
-      return (await storage.get<Holiday[]>(HOLIDAYS_KEY)) ?? [];
-    },
-    async setHolidays(holidays: Holiday[]) {
-      await storage.set(HOLIDAYS_KEY, holidays);
+    read,
+
+    // `change` returns the next plan, or null when what it changes is gone.
+    // Every saved change is also written to the project's history.
+    update(
+      projectId: string,
+      rev: number,
+      change: (plan: Plan) => Plan | null,
+    ): Promise<PlanUpdate> {
+      return withLock(`${workspaceId}:${planKey(projectId)}`, async () => {
+        const current = await read(projectId);
+        if (current.rev !== rev) return { status: "conflict", plan: current };
+        const changed = change(structuredClone(current));
+        if (!changed) return { status: "missing", plan: current };
+        const plan = { ...changed, rev: current.rev + 1 };
+        await storage.set(planKey(projectId), plan);
+        await historyStore(kaneo, workspaceId, userId).log(projectId, {
+          reason: "plan",
+          tasks: [],
+          plan: { before: current, after: plan },
+        });
+        return { status: "saved", plan };
+      });
     },
   };
 }

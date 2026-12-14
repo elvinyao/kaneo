@@ -1,5 +1,5 @@
 import type { Calendar } from "./calendar.js";
-import { dayFromYmd, partsOf } from "./day.js";
+import { dayFromYmd, partsOf } from "../shared/day.js";
 
 export type ViewScale = "day" | "week" | "month" | "quarter";
 
