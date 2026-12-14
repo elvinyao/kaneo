@@ -116,7 +116,7 @@
 .ksg-avatar { fill: rgb(0 0 0 / 0.28); pointer-events: none; }
 .ksg-avatar-text { font-size: 10px; font-weight: 600; }
 
-.ksg-box.ksg-flagged, .ksg-flagged rect { stroke: #ef4444; stroke-width: 2; stroke-dasharray: none; }
+.ksg-box.ksg-flagged, .ksg-frame.ksg-flagged, .ksg-flagged rect { stroke: #ef4444; stroke-width: 2; stroke-dasharray: none; }
 .ksg-hit { stroke: #f59e0b; stroke-width: 2.4; stroke-dasharray: none; }
 .ksg-ghost { fill: color-mix(in srgb, var(--primary) 25%, transparent); stroke: var(--primary); stroke-dasharray: 3 2; pointer-events: none; }
 

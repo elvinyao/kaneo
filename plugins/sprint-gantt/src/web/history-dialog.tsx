@@ -149,6 +149,8 @@ function Entry({ entry, ...props }: Props & { entry: ChangeEntry }) {
   const lines = entry.plan
     ? planSummary(entry.plan.before, entry.plan.after)
     : [];
+  // Older logs hold saves that changed nothing; there is nothing to show.
+  if (lines.length === 0 && entry.tasks.length === 0) return null;
   return (
     <li className="ksg-entry">
       <span className="ksg-muted">

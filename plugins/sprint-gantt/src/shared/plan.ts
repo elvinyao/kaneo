@@ -66,6 +66,22 @@ export const normalizePlan = (stored: Partial<Plan> | undefined): Plan => ({
   ...stored,
 });
 
+// Whether two plans hold the same content, whatever their rev or key order.
+export function samePlan(a: Plan, b: Plan): boolean {
+  const canonical = (value: unknown): unknown =>
+    Array.isArray(value)
+      ? value.map(canonical)
+      : value && typeof value === "object"
+        ? Object.fromEntries(
+            Object.entries(value)
+              .filter(([key]) => key !== "rev")
+              .sort(([x], [y]) => (x < y ? -1 : x > y ? 1 : 0))
+              .map(([key, v]) => [key, canonical(v)]),
+          )
+        : value;
+  return JSON.stringify(canonical(a)) === JSON.stringify(canonical(b));
+}
+
 const holiday = z.object({ date: isoDay, name: z.string().trim().max(100) });
 
 export const holidaysInput = z.object({

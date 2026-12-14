@@ -118,6 +118,22 @@ export function outOfBounds(model: Model): Set<string> {
   return ids;
 }
 
+// Ids of the period boxes and Sprint frames that an out-of-bounds bar spills
+// out of; they are flagged along with the bar.
+export function overflowingBoxes(model: Model): Set<string> {
+  const ids = new Set<string>();
+  for (const frame of model.frames) {
+    if (frame.items.some((item) => !within(item, frame))) ids.add(frame.id);
+  }
+  for (const item of [
+    ...model.frames.flatMap((f) => f.items),
+    ...model.loose,
+  ]) {
+    if (item.kids.some((kid) => !within(kid, item))) ids.add(item.id);
+  }
+  return ids;
+}
+
 // Task date changes between two models, for writing back to Kaneo.
 export function changedTasks(before: Model, after: Model) {
   const bars = (m: Model) =>

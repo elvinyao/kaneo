@@ -1,4 +1,4 @@
-import { normalizePlan, type Plan } from "../shared/plan.js";
+import { normalizePlan, type Plan, samePlan } from "../shared/plan.js";
 import type { Kaneo } from "./context.js";
 import { historyStore } from "./history-store.js";
 import { withLock } from "./lock.js";
@@ -34,6 +34,9 @@ export function planStore(
         if (current.rev !== rev) return { status: "conflict", plan: current };
         const changed = change(structuredClone(current));
         if (!changed) return { status: "missing", plan: current };
+        // Saving what is already there changes nothing and is not logged.
+        if (samePlan(changed, current))
+          return { status: "saved", plan: current };
         const plan = { ...changed, rev: current.rev + 1 };
         await storage.set(planKey(projectId), plan);
         await historyStore(kaneo, workspaceId, userId).log(projectId, {

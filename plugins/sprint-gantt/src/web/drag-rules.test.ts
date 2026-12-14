@@ -6,6 +6,7 @@ import {
   changedTasks,
   clampDrag,
   outOfBounds,
+  overflowingBoxes,
 } from "./drag-rules.js";
 import type { Bar, Model } from "./model.js";
 
@@ -125,6 +126,7 @@ describe("out-of-bounds dates", () => {
     const m = model();
     kid(m, 0).start = d("2026-12-01");
     expect(outOfBounds(m)).toEqual(new Set(["research"]));
+    expect(overflowingBoxes(m)).toEqual(new Set(["theme"]));
     const back = applyDrag(
       m,
       { kind: "kid", id: "research", mode: "start" },
@@ -132,6 +134,14 @@ describe("out-of-bounds dates", () => {
       plain,
     );
     expect(back && outOfBounds(back).size).toBe(0);
+    expect(back && overflowingBoxes(back).size).toBe(0);
+  });
+
+  it("flag the Sprint frame a period box spills out of", () => {
+    const m = model();
+    theme(m).end = d("2027-02-05");
+    expect(outOfBounds(m)).toEqual(new Set(["theme"]));
+    expect(overflowingBoxes(m)).toEqual(new Set(["sprint"]));
   });
 });
 

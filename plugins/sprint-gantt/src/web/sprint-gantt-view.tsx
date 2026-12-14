@@ -1,5 +1,6 @@
 import {
   type ProjectViewProps,
+  useCurrentUser,
   useOpenTask,
   useT,
 } from "@kaneo/plugin-sdk/web";
@@ -7,7 +8,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { dayFromYmd, partsOf, today, ymdFromDay } from "../shared/day.js";
 import type { TaskChange } from "../shared/history.js";
 import { makeCalendar } from "./calendar.js";
-import { outOfBounds } from "./drag-rules.js";
+import { outOfBounds, overflowingBoxes } from "./drag-rules.js";
 import { HistoryDialog } from "./history-dialog.js";
 import {
   describeChanges,
@@ -73,7 +74,8 @@ export function SprintGanttView({ workspaceId, projectId }: ProjectViewProps) {
   const writeTasks = useTaskWriter(projectId);
   const createTask = useCreateTask(projectId);
 
-  const setting = (name: string) => `${workspaceId}:${name}`;
+  const userId = useCurrentUser()?.id ?? "anonymous";
+  const setting = (name: string) => `${userId}:${workspaceId}:${name}`;
   const [view, setView] = useLocalSetting<ViewScale>(setting("scale"), "week");
   const [hideOff, setHideOff] = useLocalSetting(setting("hideOff"), true);
   const [expandedList, setExpanded] = useLocalSetting<string[]>(
@@ -197,6 +199,10 @@ export function SprintGanttView({ workspaceId, projectId }: ProjectViewProps) {
   const flagged = useMemo(
     () => (shown ? outOfBounds(shown) : new Set<string>()),
     [shown],
+  );
+  const flaggedShapes = useMemo(
+    () => new Set([...flagged, ...(shown ? overflowingBoxes(shown) : [])]),
+    [flagged, shown],
   );
 
   // One snapshot a day, sent by whichever editor opens the gantt first.
@@ -377,7 +383,7 @@ export function SprintGanttView({ workspaceId, projectId }: ProjectViewProps) {
               calendar={calendar}
               today={now}
               kindOf={kindOf}
-              flagged={flagged}
+              flagged={flaggedShapes}
               hitId={drag.hitId}
               ghost={drag.ghost}
               editable={editable}

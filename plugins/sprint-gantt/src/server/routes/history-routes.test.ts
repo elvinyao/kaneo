@@ -51,6 +51,25 @@ describe("history", () => {
     expect(entry.plan.after.sprints).toHaveLength(1);
   });
 
+  it("does not log or bump the revision when a save changes nothing", async () => {
+    const created = await k.call("member", "POST", `${P}/sprints`, {
+      name: "S",
+      start: "2026-12-01",
+      end: "2026-12-31",
+      rev: 0,
+    });
+    const id = created.body.sprints[0].id;
+    const again = await k.call("member", "PUT", `${P}/sprints/${id}`, {
+      end: "2026-12-31",
+      start: "2026-12-01",
+      name: "S",
+      rev: 1,
+    });
+    expect(again.status).toBe(200);
+    expect(again.body.rev).toBe(1);
+    expect((await today()).body).toHaveLength(1);
+  });
+
   it("keeps one entry when a gantt drag also triggers Kaneo's due date event", async () => {
     await k.emit(dueEvent("2026-12-18T15:00:00.000Z"));
     expect(
