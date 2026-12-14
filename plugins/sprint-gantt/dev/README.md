@@ -54,6 +54,8 @@ bash .agent/run.sh sh -c 'cd plugins/sprint-gantt/dev && SEED_PASSWORD="$(sed -n
 
 ## 权限检查
 
+用未登录、查看者、成员、管理员四种身份调用插件的每个接口，再加两项 Kaneo 自身的检查，逐项和预期对照，最后一行输出「N/N as expected」。写入类接口只发空的请求体，被拦下是 401 / 403，放行的会停在参数校验（400），所以不会改动任何数据。
+
 ```bash
 bash .agent/run.sh sh -c 'cd plugins/sprint-gantt/dev && SEED_PASSWORD="$(sed -n "s/^PASSWORD=//p" demo-accounts.local.env)" KANEO_API=http://host.docker.internal:1337/api node check-permissions.mjs'
 ```

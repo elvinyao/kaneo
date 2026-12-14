@@ -94,7 +94,7 @@ Kaneo 自带的甘特插件（`plugins/gantt`）不满足需求：
 
 - 在虚线框里拖出一段：新建子 task，日期就是拖出的范围。
 - 在 Sprint 里的空行拖出一段：新建テーマ或一時タスク。
-- 新建后弹出卡片，填写标题。临时标题是「新しいタスク」，状态是第一个未完成的列。
+- 新建后弹出卡片，填写标题。临时标题按操作者的界面语言显示（日语是「新しいタスク」），状态是第一个未完成的列。
 - 子 task 继承父卡的「種別」；在 Sprint 里新建的テーマ / 一時タスク 自动归入该 Sprint，排在最后。
 - 只有可编辑的人看得到空行。
 
@@ -170,7 +170,7 @@ Kaneo 自带的甘特插件（`plugins/gantt`）不满足需求：
 | 项目视图拿到全部 task，包括子 task | ✅ `useProjectView().tasks` 跟随 Kaneo 工具栏筛选（种别、负责人等）；`allTasks` 不受筛选影响。插件取显示中的卡，再用 `allTasks` 补上它们的子卡。父子关系从 `GET /task-relation/project/{id}` 取，「種別」从 `GET /custom-field/project/{id}/values` 取 | 浏览器里 9 张主卡、18 张子卡按父子嵌套显示；关掉 Kaneo 的「Include Sub Tasks」后子卡仍在 |
 | 写回日期 | ✅ `useUpdateTask` 写入后看板立即刷新。存成东京零点（例如 15:00Z），和 Kaneo 自带界面一致 | 拖动子卡 +4 天后查 DB；拖出父框会被卡住，DB 不变 |
 | KV 存储 | ✅ Sprint、归属、行顺序存在 `plan:<projectId>` 一个键里，刷新后保留。键最长 512 字符，`list` 每次最多 1000 条，值大小没找到上限 | 浏览器建 Sprint 并选择归属，刷新后仍在 |
-| 权限 guard | ✅ 未登录 401；查看者能读不能写（403）；成员能改 Sprint；假日只有管理员能存 | `dev/check-permissions.mjs` 14 项全部符合预期 |
+| 权限 guard | ✅ 未登录 401；查看者能读不能写（403）；成员能改 Sprint；假日只有管理员能存 | `dev/check-permissions.mjs` 14 项全部符合预期（后来接口增加，脚本已改为覆盖全部接口，见下方「测试」） |
 
 验证中发现的问题：
 
@@ -183,3 +183,10 @@ Kaneo 自带的甘特插件（`plugins/gantt`）不满足需求：
 - **版本历史按版本分键保存**，不放进 plan 键（见「版本管理」）。
 
 原型之后补上的（2026-12-15）：行展开、Sprint 折叠、手动排行和换 Sprint、在空白处拖一段新建、版本管理、假日设置面板（Settings → Workspace → Plugins）、状态颜色设置、一键收回、深色主题周末底色、服务端路由测试。
+
+## 测试
+
+- **单元测试**（`pnpm --filter kaneo-plugin-sprint-gantt test`）：服务端存储和路由用 `src/server/fake-kaneo.ts` 模拟 Kaneo 的权限和事件；纯函数（日期、布局、拖动规则、行放置、刻度、状态分组、收回、CSV、历史对比）都有测试。界面组件和 hooks 没有自动测试，靠浏览器验证。
+- **覆盖率**（2026-12-15）：行覆盖率服务端约 98%，共用代码 100%，界面层的纯函数大多 86–100%，全部合计约 51%。
+- **权限**：`dev/check-permissions.mjs` 对开发实例的真实接口检查 4 种身份 × 16 个接口，加两项 Kaneo 自身检查，共 66 项，不写入数据（运行方法见 `dev/README.md`）。
+- **CI**：上游的 CI 只在它自己的 Blacksmith 服务器上、推送 `main` 或开 PR 时运行，不会测到 fork 的分支。fork 用 `.github/workflows/sprint-gantt.yml`：推送 `sprint-gantt` 分支或开 PR 时，在 GitHub 自带的服务器上跑 lint、类型检查、带覆盖率的单元测试和构建。上游仓库里这个工作流不会运行。

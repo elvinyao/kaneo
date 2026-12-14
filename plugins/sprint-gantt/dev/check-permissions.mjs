@@ -1,7 +1,10 @@
-// Calls every Sprint gantt route as viewer, member and owner, and prints the
-// status codes next to the expected ones. Uses the seeded demo accounts.
-// Usage: see README.md. Writes only harmless data (an empty Sprint it removes
-// again, the same row order, the same holiday list).
+// Calls every Sprint gantt route as anonymous, viewer, member and owner and
+// prints the result next to the expected one. Uses the seeded demo accounts.
+// Usage: see README.md.
+//
+// Write routes get an empty body, so nothing is ever saved: a refused call
+// answers 401 or 403 from the guard, and an allowed one gets past the guard
+// and stops at validation with 400.
 const BASE = process.env.KANEO_API ?? "http://localhost:1337/api";
 const ORIGIN = process.env.KANEO_ORIGIN ?? "http://localhost:5174";
 const PASSWORD = process.env.SEED_PASSWORD;
@@ -38,169 +41,109 @@ async function signIn(email) {
   return r.setCookie.map((c) => c.split(";")[0]).join("; ");
 }
 
-const owner = await signIn("yamada@example.com");
-const member = await signIn("sato@example.com");
-const viewer = await signIn("tanaka@example.com");
+const people = {
+  anonymous: null,
+  viewer: await signIn("tanaka@example.com"),
+  member: await signIn("sato@example.com"),
+  owner: await signIn("yamada@example.com"),
+};
 
-const workspaces = (await call(owner, "GET", "/workspace")).data;
+const workspaces = (await call(people.owner, "GET", "/workspace")).data;
 const workspaceId = (
   Array.isArray(workspaces) ? workspaces : workspaces.workspaces
 )[0].id;
 const projects = (
-  await call(owner, "GET", `/project?workspaceId=${workspaceId}`)
+  await call(people.owner, "GET", `/project?workspaceId=${workspaceId}`)
 ).data;
 const projectId = (Array.isArray(projects) ? projects : projects.projects)[0]
   .id;
-const plugin = `/plugins/sprint-gantt`;
-const project = `${plugin}/projects/${projectId}`;
-const plan = (await call(owner, "GET", `${project}/plan`)).data;
-const tasks = (await call(owner, "GET", `/task/tasks/${projectId}`)).data;
+const tasks = (await call(people.owner, "GET", `/task/tasks/${projectId}`))
+  .data;
 const firstTask = tasks.data?.columns?.flatMap((c) => c.tasks ?? [])[0]?.id;
 if (!firstTask) throw new Error("no task found in the project");
-const holidays = (
-  await call(owner, "GET", `${plugin}/workspaces/${workspaceId}/holidays`)
-).data;
-const sprintBody = {
-  name: "permission check",
-  start: "2027-03-01",
-  end: "2027-03-31",
+
+const plugin = "/plugins/sprint-gantt";
+const project = `${plugin}/projects/${projectId}`;
+const holidays = `${plugin}/workspaces/${workspaceId}/holidays`;
+
+// Who may call each route: "read" (any member), "edit" (task update
+// permission) or "admin" (workspace owner or admin).
+const routes = [
+  ["read plan", "GET", `${project}/plan`, "read"],
+  ["read history days", "GET", `${project}/history`, "read"],
+  ["read versions", "GET", `${project}/versions`, "read"],
+  ["read holidays", "GET", holidays, "read"],
+  ["create Sprint", "POST", `${project}/sprints`, "edit"],
+  ["change Sprint", "PUT", `${project}/sprints/none`, "edit"],
+  ["delete Sprint", "DELETE", `${project}/sprints/none`, "edit"],
+  ["move to a Sprint", "PUT", `${project}/membership/${firstTask}`, "edit"],
+  ["set row order", "PUT", `${project}/order`, "edit"],
+  ["log task dates", "POST", `${project}/history`, "edit"],
+  ["save daily snapshot", "PUT", `${project}/versions/daily`, "edit"],
+  ["save named version", "POST", `${project}/versions`, "edit"],
+  ["set status colours", "PUT", `${project}/status-groups`, "admin"],
+  ["restore whole version", "POST", `${project}/plan/restore`, "admin"],
+  ["upload statutory holidays", "PUT", `${holidays}/statutory`, "admin"],
+  ["upload company holidays", "PUT", `${holidays}/company`, "admin"],
+];
+const allowed = {
+  anonymous: [],
+  viewer: ["read"],
+  member: ["read", "edit"],
+  owner: ["read", "edit", "admin"],
 };
 
 const rows = [];
-async function expect(label, who, cookie, method, path, body, want) {
-  const r = await call(cookie, method, path, body);
-  rows.push({ label, who, want, got: r.status, ok: r.status === want });
-  return r;
+for (const [who, cookie] of Object.entries(people)) {
+  for (const [label, method, path, need] of routes) {
+    const body = method === "GET" ? undefined : {};
+    const { status } = await call(cookie, method, path, body);
+    const want = allowed[who].includes(need)
+      ? method === "GET"
+        ? "200"
+        : "past guard"
+      : who === "anonymous"
+        ? "401"
+        : "403";
+    const ok =
+      want === "past guard"
+        ? status !== 401 && status !== 403
+        : status === Number(want);
+    rows.push({ who, label, want, got: status, ok });
+  }
 }
 
-await expect(
-  "read plan",
-  "anonymous",
-  null,
-  "GET",
-  `${project}/plan`,
-  undefined,
-  401,
-);
-await expect(
-  "read plan",
-  "viewer",
-  viewer,
-  "GET",
-  `${project}/plan`,
-  undefined,
-  200,
-);
-await expect(
-  "create Sprint",
-  "viewer",
-  viewer,
-  "POST",
-  `${project}/sprints`,
-  sprintBody,
-  403,
-);
-await expect(
-  "set membership",
-  "viewer",
-  viewer,
-  "PUT",
-  `${project}/membership/${firstTask}`,
-  { sprintId: null },
-  403,
-);
-await expect(
-  "set row order",
-  "viewer",
-  viewer,
-  "PUT",
-  `${project}/order`,
-  { order: plan.order },
-  403,
-);
-await expect(
-  "read holidays",
-  "viewer",
-  viewer,
-  "GET",
-  `${plugin}/workspaces/${workspaceId}/holidays`,
-  undefined,
-  200,
-);
-await expect(
-  "save holidays",
-  "viewer",
-  viewer,
-  "PUT",
-  `${plugin}/workspaces/${workspaceId}/holidays`,
-  holidays,
-  403,
-);
-const created = await expect(
-  "create Sprint",
-  "member",
-  member,
-  "POST",
-  `${project}/sprints`,
-  sprintBody,
-  201,
-);
-if (created.data?.id) {
-  await expect(
-    "delete Sprint",
+const extra = [
+  // Kaneo itself refuses date changes from viewers.
+  [
+    "change task dates (Kaneo)",
+    "viewer",
+    "PATCH",
+    `/task/${firstTask}`,
+    { startDate: "2027-01-01T00:00:00.000Z" },
+    403,
+  ],
+  [
+    "other project id",
     "member",
-    member,
-    "DELETE",
-    `${project}/sprints/${created.data.id}`,
+    "GET",
+    `${plugin}/projects/not-a-project/plan`,
     undefined,
-    204,
-  );
+    404,
+  ],
+];
+for (const [label, who, method, path, body, want] of extra) {
+  const { status } = await call(people[who], method, path, body);
+  rows.push({
+    who,
+    label,
+    want: String(want),
+    got: status,
+    ok: status === want,
+  });
 }
-await expect(
-  "set row order",
-  "member",
-  member,
-  "PUT",
-  `${project}/order`,
-  { order: plan.order },
-  200,
-);
-await expect(
-  "save holidays",
-  "member",
-  member,
-  "PUT",
-  `${plugin}/workspaces/${workspaceId}/holidays`,
-  holidays,
-  403,
-);
-await expect(
-  "save holidays",
-  "owner",
-  owner,
-  "PUT",
-  `${plugin}/workspaces/${workspaceId}/holidays`,
-  holidays,
-  200,
-);
-await expect(
-  "change task dates (Kaneo)",
-  "viewer",
-  viewer,
-  "PATCH",
-  `/task/${firstTask}`,
-  { startDate: "2027-01-01T00:00:00.000Z" },
-  403,
-);
-await expect(
-  "other project id",
-  "member",
-  member,
-  "GET",
-  `${plugin}/projects/not-a-project/plan`,
-  undefined,
-  404,
-);
 
 console.table(rows);
-process.exitCode = rows.every((r) => r.ok) ? 0 : 1;
+const failed = rows.filter((r) => !r.ok).length;
+console.log(`${rows.length - failed}/${rows.length} as expected`);
+process.exitCode = failed === 0 ? 0 : 1;

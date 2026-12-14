@@ -1,0 +1,69 @@
+name: Sprint gantt plugin
+
+# Checks the Sprint gantt plugin on this fork. Upstream CI only runs on its
+# own runners and on pushes to main, so it never covers the plugin branch here.
+on:
+  push:
+    branches: [sprint-gantt]
+    paths:
+      - "plugins/sprint-gantt/**"
+      - "packages/plugin-sdk/**"
+      - "pnpm-lock.yaml"
+      - ".github/workflows/sprint-gantt.yml"
+  pull_request:
+    paths:
+      - "plugins/sprint-gantt/**"
+      - "packages/plugin-sdk/**"
+      - "pnpm-lock.yaml"
+      - ".github/workflows/sprint-gantt.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: sprint-gantt-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    # Upstream has its own CI; this job is for forks.
+    if: ${{ github.repository_owner != 'usekaneo' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - name: Setup Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: 24.23.0
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Lint and format check
+        run: pnpm exec vp check plugins/sprint-gantt
+
+      - name: Typecheck
+        run: pnpm --filter kaneo-plugin-sprint-gantt typecheck
+
+      - name: Unit tests with coverage
+        working-directory: plugins/sprint-gantt
+        run: >-
+          pnpm exec vp test run
+          --coverage.enabled
+          --coverage.provider=v8
+          "--coverage.include=src/**"
+          --coverage.reporter=text
+          --coverage.reportsDirectory="$RUNNER_TEMP/coverage"
+
+      - name: Build
+        run: pnpm --filter kaneo-plugin-sprint-gantt build
