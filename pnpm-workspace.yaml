@@ -3,6 +3,8 @@ packages:
   - apps/**
   - examples/**
   - plugins/**
+  # A plugin's local Kaneo instance is installed with npm, not the workspace.
+  - "!plugins/*/dev/**"
 overrides:
   "@isaacs/brace-expansion": 5.0.1
   "@hono/node-server": ">=2.1.5 <3"
