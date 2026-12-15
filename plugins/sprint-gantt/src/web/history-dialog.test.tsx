@@ -2,7 +2,14 @@
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { time } from "./history-format.js";
-import { addSprint, NOW, openGantt, setupGanttTests } from "./test-gantt.js";
+import {
+  addSprint,
+  dragBy,
+  NOW,
+  openGantt,
+  setupGanttTests,
+  shape,
+} from "./test-gantt.js";
 import {
   fakeHost,
   type Host,
@@ -352,5 +359,24 @@ describe("daily snapshots", () => {
       await within(dialog).findByRole("button", { name: /12\/15/ }),
     );
     expect(await screen.findByText("2026-12-15")).toBeTruthy();
+  });
+
+  it("shows a version's own dates right after a drag Kaneo has not shown yet", async () => {
+    const host = fakeHost({ tasks: [task("a", "2026-12-14", "2026-12-18")] });
+    await openGantt("a");
+    await dailySaved(host);
+    const x = () => shape("bar", "a").getAttribute("x");
+    const before = x();
+    host.updateTask.mockImplementationOnce(async () => {});
+    dragBy(shape("bar", "a"), 2);
+    await waitFor(() => expect(host.updateTask).toHaveBeenCalled());
+    expect(x()).not.toBe(before);
+    const dialog = await openHistory();
+    const versions = within(dialog).getByRole("region", { name: "Versions" });
+    fireEvent.click(
+      await within(versions).findByRole("button", { name: /12\/15/ }),
+    );
+    expect(await screen.findByText("2026-12-15")).toBeTruthy();
+    expect(x()).toBe(before);
   });
 });

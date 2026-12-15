@@ -143,7 +143,7 @@ export function SprintGanttView({ workspaceId, projectId }: ProjectViewProps) {
     canEdit: editable,
     onOpen: openTask,
     onCommit: async (before, after) => {
-      const writes: Promise<unknown>[] = [
+      const writes: Promise<boolean>[] = [
         writeTasks("drag", describeChanges(before, after)),
       ];
       for (const frame of after.frames) {
@@ -157,8 +157,7 @@ export function SprintGanttView({ workspaceId, projectId }: ProjectViewProps) {
           );
         }
       }
-      await Promise.all(writes);
-      drag.clearDraft();
+      drag.settle((await Promise.all(writes)).every(Boolean));
     },
     onCreate: (start, end, where: CreateWhere) =>
       void createTask({

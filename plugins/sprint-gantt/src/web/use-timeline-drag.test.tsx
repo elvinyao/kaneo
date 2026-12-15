@@ -1,15 +1,18 @@
 // @vitest-environment jsdom
 import { fireEvent, screen, waitFor } from "@testing-library/react";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 import {
   addSprint,
+  dayX,
   dragBy,
+  NOW,
   openGantt,
   shape,
   setupGanttTests,
   WEEK_PX,
 } from "./test-gantt.js";
 import { fakeHost, iso, PROJECT, subtask, task } from "./test-host.js";
+import { SETTLE_MS } from "./use-timeline-drag.js";
 
 setupGanttTests();
 
@@ -45,6 +48,27 @@ describe("dragging bars", () => {
         "drag",
       );
     });
+  });
+
+  it("keeps a saved drag drawn while Kaneo catches up, for a while at most", async () => {
+    vi.useFakeTimers({
+      toFake: ["Date", "setTimeout", "clearTimeout"],
+      shouldAdvanceTime: true,
+    });
+    vi.setSystemTime(NOW);
+    const host = fakeHost({ tasks: [task("a", "2026-12-14", "2026-12-18")] });
+    await openGantt("a");
+    const x = () => Number(shape("bar", "a").getAttribute("x"));
+    const from = x();
+    // Saved, but Kaneo's data still has the old dates.
+    host.updateTask.mockImplementationOnce(async () => {});
+    dragBy(shape("bar", "a"), 2);
+    await waitFor(() => expect(host.updateTask).toHaveBeenCalled());
+    const moved = from + dayX("2026-12-16") - dayX("2026-12-14");
+    await vi.advanceTimersByTimeAsync(SETTLE_MS - 500);
+    expect(x()).toBeCloseTo(moved);
+    await vi.advanceTimersByTimeAsync(500);
+    await waitFor(() => expect(x()).toBeCloseTo(from));
   });
 
   it("changes only the start or the end when a bar is grabbed by its edge", async () => {

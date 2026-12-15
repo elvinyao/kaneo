@@ -1,5 +1,6 @@
-import { type PointerEvent, useRef, useState } from "react";
+import { type PointerEvent, useEffect, useRef, useState } from "react";
 import type { Calendar } from "./calendar.js";
+import { caughtUp } from "./caught-up.js";
 import { clampDrag, type DragMode, type DragTarget } from "./drag-rules.js";
 import { BOX_GRIP } from "./layout.js";
 import type { Model } from "./model.js";
@@ -7,6 +8,8 @@ import type { Scale } from "./scale.js";
 
 const EDGE = 6;
 const CLICK_SLOP = 3;
+// How long a saved draft may wait for Kaneo's data before the data wins.
+export const SETTLE_MS = 5000;
 
 export type CreateWhere =
   | { kind: "kid"; parentId: string }
@@ -65,15 +68,35 @@ const clampTo = (day: number, b: { start: number; end: number } | null) =>
 export function useTimelineDrag(o: Options) {
   const press = useRef<Press | null>(null);
   const [draft, setDraft] = useState<Model | null>(null);
+  // The last committed drag, and once saved, what stays drawn until Kaneo's
+  // data shows it.
+  const committed = useRef<{ base: Model; draft: Model } | null>(null);
+  const [saved, setSaved] = useState<{ base: Model; draft: Model } | null>(
+    null,
+  );
   const [ghost, setGhost] = useState<Ghost | null>(null);
   const [hitId, setHitId] = useState<string | null>(null);
+
+  // A past version is drawn read-only, and never under a saved drag.
+  useEffect(() => {
+    if (!saved) return;
+    if (!o.canEdit || (o.model && caughtUp(o.model, saved.base, saved.draft)))
+      setSaved(null);
+  }, [o.model, o.canEdit, saved]);
+  useEffect(() => {
+    if (!saved) return;
+    const timer = setTimeout(() => setSaved(null), SETTLE_MS);
+    return () => clearTimeout(timer);
+  }, [saved]);
+  const drawn = draft ?? (o.canEdit ? saved?.draft : null) ?? null;
 
   const dayAt = (svg: Element, clientX: number) =>
     o.scale.dayAt(clientX - svg.getBoundingClientRect().left);
 
   const onPointerDown = (e: PointerEvent<SVGSVGElement>) => {
     const el = (e.target as Element).closest<SVGElement>("[data-hit]");
-    const model = o.model;
+    // Start from what is drawn, which may be ahead of Kaneo's data.
+    const model = drawn ?? o.model;
     if (!el || !model || e.button !== 0) return;
     const { hit, id = "", mode, frame, kind, container } = el.dataset;
     const rect = el.getBoundingClientRect();
@@ -180,6 +203,7 @@ export function useTimelineDrag(o: Options) {
     } else if (!p.moved) {
       if (p.target.kind !== "frame") o.onOpen(p.target.id);
     } else {
+      committed.current = { base: p.base, draft: p.draft };
       o.onCommit(p.base, p.draft);
       return; // the draft stays until the write lands
     }
@@ -187,8 +211,13 @@ export function useTimelineDrag(o: Options) {
   };
 
   return {
-    draft,
-    clearDraft: () => setDraft(null),
+    draft: drawn,
+    // After the writes: a saved draft stays until Kaneo's data catches up;
+    // a failed one goes, showing what Kaneo has.
+    settle: (ok: boolean) => {
+      setDraft(null);
+      setSaved(ok ? committed.current : null);
+    },
     ghost,
     hitId,
     handlers: {
