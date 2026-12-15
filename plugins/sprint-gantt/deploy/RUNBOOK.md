@@ -8,6 +8,8 @@
 - 工作区里打开 Sprint Gantt，项目有「種別」字段，法定假日从 Google 日历更新到最新。
 - 成员按名单批量邀请，登录后接受邀请即可加入。
 
+不用 HTTPS 和 SSO、在内网用 `http://机器名:端口` 访问并自己注册账号的方式，见 `RUNBOOK-http.md`。
+
 下面的例子用 `elvinyao/kaneo` 仓库、版本 `0.1.0`、地址 `https://kaneo.example.com`，换成实际的值。
 
 ## 0. 发布 image（维护者，每个版本一次）
@@ -33,18 +35,13 @@
 | 位置 | 默认 | 说明 |
 |---|---|---|
 | GitHub Release 的附件 | **公开** | 仓库是公开的，所以谁都能下载 image 文件和部署文件 |
-| GHCR 上的 image | **私有** | 第一次推送后是私有的，拉取要登录 |
+| GHCR 上的 image | **公开** | 从公开仓库发布，跟着仓库成为公开（2026-12-15 发布 0.1.0 时确认，不登录就能拉取） |
 
-服务器怎么拿 image，三选一：
+GHCR 的 image 公开后**不能改回私有**。这个仓库是公开仓库的 fork，GitHub 不允许把它改成私有，所以这里发布的东西都是公开的。如果 image 不能公开，要把代码推到另建的私有仓库，在那里发布。
 
-- **公开 GHCR 的 image**（最省事）：GitHub → 自己的头像 → Your profile → Packages → `kaneo-sprint-gantt` → Package settings → Change visibility → Public。之后任何人不登录就能 `docker pull`。**改成公开后不能再改回私有。**
-- **保持私有**：在 GitHub 建一个只有 `read:packages` 权限的 token（Settings → Developer settings → Personal access tokens → Tokens (classic)），服务器上登录一次：
+服务器怎么拿 image，二选一：
 
-  ```bash
-  docker login ghcr.io -u elvinyao
-  ```
-
-  提示输入密码时贴入 token。
+- **从 GHCR 拉取**（最省事）：不用登录，第 6 步的 `docker compose pull` 直接拉取。
 - **服务器不能访问外网的 registry**：从 Release 下载 image 文件，拷到服务器后导入，并打上和 GHCR 相同的名字：
 
   ```bash

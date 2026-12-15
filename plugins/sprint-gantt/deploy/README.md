@@ -70,7 +70,7 @@ git push origin sprint-gantt-v0.2.0
 ```
 
 - 只打 linux/amd64 的 image。
-- 第一次推送后，GHCR 上的包默认是私有的。要公开或给别人权限，在 GitHub 的 Packages → kaneo-sprint-gantt → Package settings 里设置。服务器拉私有 image 前要先 `docker login ghcr.io`。
+- 仓库是公开的，GHCR 上的包也跟着公开，谁都能不登录就拉取（2026-12-15 发布 0.1.0 时确认）。公开的包不能改回私有。
 - 不打 tag 时，改到 `deploy/`、`Dockerfile.kaneo` 或这个工作流也会触发同样的打包和测试，只是不发布。
 
 本目录的文件：
@@ -83,7 +83,8 @@ git push origin sprint-gantt-v0.2.0
 | `compose.yml` | 和 PostgreSQL 一起运行 |
 | `.env.example` | 配置模板 |
 | `test.sh`、`test/` | 测试 image：Dex、Playwright 容器和测试步骤 |
-| `RUNBOOK.md` | 用发布的 image 上线的手顺书 |
+| `RUNBOOK.md` | 用发布的 image 上线的手顺书（HTTPS + 公司 SSO） |
+| `RUNBOOK-http.md` | 内网 HTTP + 自己注册账号的手顺书 |
 
 ## 3. 部署
 
