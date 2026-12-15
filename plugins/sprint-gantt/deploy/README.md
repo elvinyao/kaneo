@@ -83,6 +83,7 @@ git push origin sprint-gantt-v0.2.0
 | `compose.yml` | 和 PostgreSQL 一起运行 |
 | `.env.example` | 配置模板 |
 | `test.sh`、`test/` | 测试 image：Dex、Playwright 容器和测试步骤 |
+| `RUNBOOK.md` | 用发布的 image 上线的手顺书 |
 
 ## 3. 部署
 

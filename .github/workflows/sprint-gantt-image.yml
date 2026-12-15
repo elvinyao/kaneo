@@ -134,7 +134,7 @@ jobs:
         run: |
           assets="$RUNNER_TEMP/assets"
           mkdir -p "$assets/kaneo-sprint-gantt-deploy"
-          cp plugins/sprint-gantt/deploy/{compose.yml,.env.example,README.md} \
+          cp plugins/sprint-gantt/deploy/{compose.yml,.env.example,README.md,RUNBOOK.md} \
             "$assets/kaneo-sprint-gantt-deploy/"
           tar -C "$assets" -czf "$assets/kaneo-sprint-gantt-deploy-$VERSION.tar.gz" kaneo-sprint-gantt-deploy
           mv "$RUNNER_TEMP/image.tar.gz" "$assets/kaneo-sprint-gantt-$VERSION-linux-amd64.tar.gz"
@@ -151,9 +151,8 @@ jobs:
               docker load -i kaneo-sprint-gantt-$VERSION-linux-amd64.tar.gz
               docker tag kaneo-sprint-gantt:ci $IMAGE:$VERSION
 
-          To deploy, unpack kaneo-sprint-gantt-deploy-$VERSION.tar.gz, copy
-          .env.example to .env, add KANEO_IMAGE=$IMAGE:$VERSION and follow
-          README.md.
+          To deploy, unpack kaneo-sprint-gantt-deploy-$VERSION.tar.gz and
+          follow RUNBOOK.md, step by step.
 
           Before publishing, CI tested this image: every plugin route against
           Kaneo's permissions, the browser tests, and sign-in through an OIDC
