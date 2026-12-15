@@ -1,7 +1,13 @@
 import type { KeyboardEventHandler, PointerEventHandler } from "react";
 import type { Calendar } from "./calendar.js";
 import { Handles } from "./handles.js";
-import { BOX_HEAD, LANE_HEIGHT, type Layout, laneY } from "./layout.js";
+import {
+  BOX_HEAD,
+  LANE_HEIGHT,
+  type Layout,
+  laneY,
+  stripOf,
+} from "./layout.js";
 import type { Bar } from "./model.js";
 import { headerTicks, type Scale, type ViewScale } from "./scale.js";
 import { TaskBar } from "./task-bar.js";
@@ -27,6 +33,8 @@ type Props = {
   flagged: ReadonlySet<string>;
   hitId: string | null;
   selectedId: string | null;
+  // The task being dragged; its row or lane is lit.
+  movingId: string | null;
   editable: boolean;
   label: string;
   weekdays: readonly string[];
@@ -46,6 +54,7 @@ export function Timeline(props: Props) {
   const { layout, scale, today, look } = props;
   const width = scale.width;
   const ticks = headerTicks(scale, props.view);
+  const strip = props.movingId ? stripOf(layout, props.movingId) : null;
   const span = (start: number, end: number): Span => {
     const x = scale.x(start);
     return { x, w: Math.max(scale.x(end + 1) - x, 3) };
@@ -134,6 +143,15 @@ export function Timeline(props: Props) {
           width={width}
           height={layout.height}
         />
+        {strip && (
+          <rect
+            className="ksg-drop-target"
+            x={0}
+            y={strip.y}
+            width={width}
+            height={strip.h}
+          />
+        )}
 
         {layout.groups.map((group) => {
           if (!group.frame) return null;

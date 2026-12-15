@@ -10,7 +10,7 @@ import type {
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render } from "@testing-library/react";
 import type { ReactNode } from "react";
-import { useSyncExternalStore } from "react";
+import { useMemo, useSyncExternalStore } from "react";
 import { type Mock, vi } from "vite-plus/test";
 import { fakeKaneo, type Role, WORKSPACE } from "../server/fake-kaneo.js";
 import { registerRoutes } from "../server/routes/index.js";
@@ -213,18 +213,13 @@ export function fakeHost(options: Options = {}): Host {
         ]);
         return reply({ id, title: input.title });
       }
-      if (method === "DELETE" && path.startsWith("/task/")) {
-        const id = path.slice("/task/".length);
-        const at = tasks.findIndex((t) => t.id === id);
-        if (at < 0) throw new HttpError(404);
-        const removed = tasks[at];
-        for (let i = relations.length - 1; i >= 0; i--) {
-          const r = relations[i];
-          if (r && (r.sourceTaskId === id || r.targetTaskId === id))
-            relations.splice(i, 1);
-        }
-        setTasks(tasks.filter((t) => t.id !== id));
-        return reply(removed);
+      if (method === "PUT" && path.startsWith("/task/status/")) {
+        const id = path.slice("/task/status/".length);
+        const found = tasks.find((t) => t.id === id);
+        if (!found) throw new HttpError(404);
+        const status = String(input.status);
+        setTasks(tasks.map((t) => (t.id === id ? { ...t, status } : t)));
+        return reply({ ...found, status });
       }
       if (route === "POST /task-relation") {
         const link = {
@@ -273,7 +268,12 @@ export function fakeHost(options: Options = {}): Host {
     useKaneoApi: () => kaneoApi,
     useProjectView: () => {
       const all = useSyncExternalStore(subscribe, () => tasks);
-      return { tasks: all, allTasks: all, ...projectView };
+      // Kaneo lists archived tasks apart from the board, out of plugin views.
+      const board = useMemo(
+        () => all.filter((t) => t.status !== "archived"),
+        [all],
+      );
+      return { tasks: board, allTasks: board, ...projectView };
     },
     useProject: () => ({
       data: options.projectLoading

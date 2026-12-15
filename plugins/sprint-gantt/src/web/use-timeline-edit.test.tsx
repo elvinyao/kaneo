@@ -124,7 +124,7 @@ describe("moving and stretching bars", () => {
     );
   });
 
-  it("holds a sub-task inside its parent and highlights the parent", async () => {
+  it("stops a sub-task at its parent's end and highlights the parent", async () => {
     const host = fakeHost({
       tasks: [
         task("parent", "2026-12-14", "2026-12-18"),
@@ -139,10 +139,16 @@ describe("moving and stretching bars", () => {
     expect(shape("box", "parent").getAttribute("class")).not.toContain(
       "ksg-hit",
     );
-    expect(host.updateTask).not.toHaveBeenCalled();
+    // Pushed past Friday, it stops against the parent's end, not short of it.
+    await waitFor(() =>
+      expect(host.updateTask).toHaveBeenCalledWith(
+        "kid",
+        dates("2026-12-17", "2026-12-18"),
+      ),
+    );
   });
 
-  it("holds a task inside its Sprint and highlights the Sprint", async () => {
+  it("stops a task at its Sprint's end and highlights the Sprint", async () => {
     const host = fakeHost({ tasks: [task("a", "2026-12-14", "2026-12-18")] });
     await addSprint(host, "S", "2026-12-14", "2026-12-31", ["a"]);
     await openGantt("a");
@@ -151,7 +157,12 @@ describe("moving and stretching bars", () => {
       document.querySelector(".ksg-frame")?.getAttribute("class"),
     ).toContain("ksg-hit");
     fireEvent.pointerUp(timeline());
-    expect(host.updateTask).not.toHaveBeenCalled();
+    await waitFor(() =>
+      expect(host.updateTask).toHaveBeenCalledWith(
+        "a",
+        dates("2026-12-25", "2026-12-31"),
+      ),
+    );
   });
 
   it("moves a parent with its sub-tasks by their working days", async () => {
@@ -221,6 +232,68 @@ describe("rows and lanes", () => {
     expect((await plan(host)).rev).toBe(2);
     expect(host.updateTask).not.toHaveBeenCalled();
     await waitFor(() => expect(y(shape("bar", "b"))).toBe(topA));
+  });
+
+  it("lights the row the task will land in, and logs the move by name", async () => {
+    const host = fakeHost({
+      role: "owner",
+      tasks: [
+        task("a", "2026-12-14", "2026-12-15"),
+        task("b", "2026-12-17", "2026-12-18"),
+      ],
+    });
+    await host.server.call("owner", "PUT", `${P}/arrangement`, {
+      rev: 0,
+      membership: {},
+      rows: { a: 0, b: 1 },
+      lanes: {},
+    });
+    await openGantt("a");
+    const [a, b] = [shape("bar", "a"), shape("bar", "b")];
+    dragBy(b, 0, { dy: y(a) - y(b), keep: true });
+    // Lit in the timeline and in the name column.
+    expect(document.querySelectorAll(".ksg-drop-target")).toHaveLength(2);
+    fireEvent.pointerUp(timeline());
+    expect(document.querySelector(".ksg-drop-target")).toBeNull();
+    await waitFor(async () => {
+      const day = await host.server.call(
+        "owner",
+        "GET",
+        `${P}/history/2026-12-15`,
+      );
+      expect(day.body).toContainEqual(
+        expect.objectContaining({
+          reason: "move",
+          moved: [
+            {
+              id: "b",
+              title: "b",
+              from: { frameId: null, row: 1 },
+              to: { frameId: null, row: 0 },
+            },
+          ],
+        }),
+      );
+    });
+  });
+
+  it("warns when a move is not written to history", async () => {
+    const host = fakeHost({
+      role: "owner",
+      tasks: [
+        task("a", "2026-12-14", "2026-12-15"),
+        task("b", "2026-12-17", "2026-12-18"),
+      ],
+    });
+    host.fail(`POST ${P}/history`);
+    await openGantt("a");
+    const [a, b] = [shape("bar", "a"), shape("bar", "b")];
+    dragBy(b, 0, { dy: y(a) - y(b) });
+    await waitFor(() =>
+      expect(host.toast.error).toHaveBeenCalledWith(
+        "Saved, but the change was not added to history.",
+      ),
+    );
   });
 
   it("keeps the row when the task is dragged over the header", async () => {
@@ -309,6 +382,36 @@ describe("rows and lanes", () => {
     expect(height()).toBe(before + 24);
     fireEvent.pointerCancel(timeline(), { pointerId: 1 });
     expect(height()).toBe(before);
+  });
+
+  it("shows the spare lane only while the pointer is in the box", async () => {
+    fakeHost({
+      tasks: [
+        task("parent", "2026-12-14", "2026-12-24"),
+        task("k1", "2026-12-15", "2026-12-16"),
+        task("k2", "2026-12-15", "2026-12-16"),
+      ],
+      relations: [subtask("parent", "k1"), subtask("parent", "k2")],
+    });
+    await openGantt("parent");
+    const height = () => Number(shape("box", "parent").getAttribute("height"));
+    const before = height();
+    const r = shape("bar", "k1").getBoundingClientRect();
+    const to = (dy: number) =>
+      fireEvent.pointerMove(timeline(), {
+        clientX: r.left + r.width / 2,
+        clientY: r.top + r.height / 2 + dy,
+        pointerId: 1,
+      });
+    dragBy(shape("bar", "k1"), 0, { dy: 4, keep: true });
+    expect(height()).toBe(before + 24);
+    // Out of the box, k1 leaves it and no lane is kept free for it, so the
+    // rows below stay where they were.
+    to(400);
+    expect(height()).toBe(before - 24);
+    to(4);
+    expect(height()).toBe(before + 24);
+    fireEvent.pointerCancel(timeline(), { pointerId: 1 });
   });
 
   it("drags a task into a box on the timeline and pulls it back out, highlighting when blocked", async () => {

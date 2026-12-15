@@ -5,9 +5,21 @@ import {
   GripVertical,
   RotateCcw,
 } from "lucide-react";
-import { Fragment, type PointerEvent, type ReactNode, useState } from "react";
+import {
+  Fragment,
+  type KeyboardEvent,
+  type PointerEvent,
+  type ReactNode,
+  useRef,
+  useState,
+} from "react";
 import type { Place, Target } from "./edit.js";
-import { GROUP_ROW_HEIGHT, HEADER_HEIGHT, type Layout } from "./layout.js";
+import {
+  GROUP_ROW_HEIGHT,
+  HEADER_HEIGHT,
+  type Layout,
+  stripOf,
+} from "./layout.js";
 import {
   type Dragged,
   headHeight,
@@ -16,9 +28,19 @@ import {
   leftDrop,
 } from "./left-drop.js";
 import type { Bar, Item } from "./model.js";
+import { summaryOf } from "./task-bar.js";
+
+// The column's width in pixels: a person drags its edge between these.
+export const LEFT_WIDTH = { min: 240, initial: 360, max: 720 };
+const clampWidth = (w: number) =>
+  Math.round(Math.min(Math.max(w, LEFT_WIDTH.min), LEFT_WIDTH.max));
 
 type Props = {
   layout: Layout;
+  width: number;
+  onResize: (width: number) => void;
+  // The task dragged on the timeline; its row or lane is lit here too.
+  movingId: string | null;
   workdays: (bar: Bar) => number;
   // Sprints and tasks whose rows are folded (both start expanded).
   collapsed: ReadonlySet<string>;
@@ -43,6 +65,8 @@ export function LeftColumn(props: Props) {
   const { layout, t } = props;
   const [dragging, setDragging] = useState<Dragging | null>(null);
   const expanded = (id: string) => !props.collapsed.has(id);
+  // Where a drag of the column's edge started: pointer x and width.
+  const resizing = useRef<{ x: number; width: number } | null>(null);
 
   const grip = (dragged: Dragged, title: string) =>
     props.onMove && (
@@ -57,7 +81,7 @@ export function LeftColumn(props: Props) {
           setDragging({ dragged, drop: null });
         }}
       >
-        <GripVertical size={13} />
+        <GripVertical size={14} />
       </button>
     );
   // The grip captures the pointer; its moves bubble up to the column.
@@ -83,6 +107,7 @@ export function LeftColumn(props: Props) {
     <button
       type="button"
       className="ksg-link ksg-truncate"
+      title={summaryOf(bar, props.workdays(bar))}
       onClick={() => props.onOpenTask(bar.id)}
     >
       {bar.title}
@@ -152,8 +177,55 @@ export function LeftColumn(props: Props) {
   };
 
   const mark = dragging?.drop?.mark;
+  const strip = props.movingId ? stripOf(layout, props.movingId) : null;
+  const resizer = {
+    onPointerDown: (e: PointerEvent<HTMLDivElement>) => {
+      if (e.button !== 0) return;
+      e.stopPropagation();
+      e.currentTarget.setPointerCapture(e.pointerId);
+      resizing.current = { x: e.clientX, width: props.width };
+    },
+    onPointerMove: (e: PointerEvent<HTMLDivElement>) => {
+      const start = resizing.current;
+      e.stopPropagation();
+      if (start) props.onResize(clampWidth(start.width + e.clientX - start.x));
+    },
+    onPointerUp: (e: PointerEvent<HTMLDivElement>) => {
+      e.stopPropagation();
+      resizing.current = null;
+    },
+    onKeyDown: (e: KeyboardEvent<HTMLDivElement>) => {
+      const step = { ArrowLeft: -20, ArrowRight: 20 }[e.key];
+      if (!step) return;
+      e.preventDefault();
+      props.onResize(clampWidth(props.width + step));
+    },
+  };
   return (
-    <div className="ksg-left" style={{ height: layout.height }} {...column}>
+    <div
+      className="ksg-left"
+      style={{ height: layout.height, flexBasis: props.width }}
+      {...column}
+    >
+      {strip && (
+        <div
+          className="ksg-drop-target"
+          style={{ top: strip.y, height: strip.h }}
+        />
+      )}
+      <div
+        role="separator"
+        aria-orientation="vertical"
+        aria-label={t("left.resize")}
+        aria-valuemin={LEFT_WIDTH.min}
+        aria-valuemax={LEFT_WIDTH.max}
+        aria-valuenow={props.width}
+        title={t("left.resize")}
+        // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- the column edge is resized with the arrow keys
+        tabIndex={0}
+        className="ksg-left-resizer"
+        {...resizer}
+      />
       <div className="ksg-left-header" style={{ height: HEADER_HEIGHT }}>
         <span className="ksg-grow">{t("columns.name")}</span>
         <span className="ksg-col-who">{t("columns.assignee")}</span>

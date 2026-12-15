@@ -30,12 +30,44 @@ const parentChange = z.object({
 });
 export type ParentChange = z.infer<typeof parentChange>;
 
+// A task archived from the gantt, with the status it had, to put it back.
+const archiveChange = z.object({
+  id: z.string().min(1),
+  title: z.string().max(500),
+  status: z.string().min(1).max(200),
+});
+export type ArchiveChange = z.infer<typeof archiveChange>;
+
+// Where a task sat in the gantt: a row of a Sprint (null: below every
+// Sprint), or a lane of a parent's box.
+const place = z.union([
+  z.object({
+    frameId: z.string().min(1).nullable(),
+    row: z.number().int().min(0).max(10000),
+  }),
+  z.object({
+    parentId: z.string().min(1),
+    lane: z.number().int().min(0).max(10000),
+  }),
+]);
+// A task moved to another row, lane or Sprint in the gantt.
+const moveChange = z.object({
+  id: z.string().min(1),
+  title: z.string().max(500),
+  from: place,
+  to: place,
+});
+export type MoveChange = z.infer<typeof moveChange>;
+
 export const CHANGE_REASONS = [
   "drag",
   "parent",
   "pullBack",
   "create",
   "restore",
+  "move",
+  "archive",
+  "unarchive",
   "dueDate",
   "plan",
 ] as const;
@@ -46,10 +78,18 @@ export const changeInput = z
     reason: z.enum(CHANGE_REASONS),
     tasks: z.array(taskChange).max(5000),
     parents: z.array(parentChange).max(5000).optional(),
+    archived: z.array(archiveChange).max(5000).optional(),
+    moved: z.array(moveChange).max(5000).optional(),
   })
-  .refine((c) => c.tasks.length + (c.parents?.length ?? 0) > 0, {
-    message: "nothing changed",
-  });
+  .refine(
+    (c) =>
+      c.tasks.length +
+        (c.parents?.length ?? 0) +
+        (c.archived?.length ?? 0) +
+        (c.moved?.length ?? 0) >
+      0,
+    { message: "nothing changed" },
+  );
 
 // Dated tasks as they were at one moment, for snapshots and versions.
 const taskState = z.object({ title: z.string().max(500), ...span.shape });
@@ -75,6 +115,8 @@ export type ChangeEntry = {
   reason: ChangeReason;
   tasks: TaskChange[];
   parents?: ParentChange[];
+  archived?: ArchiveChange[];
+  moved?: MoveChange[];
   plan?: { before: Plan; after: Plan };
 };
 

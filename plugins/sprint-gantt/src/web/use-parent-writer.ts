@@ -75,7 +75,7 @@ export function useParentWriter(projectId: string) {
     ]);
     if (!ok) toast.error(t("error.save"));
     await history
-      .logChange("parent", [], done)
+      .logChange("parent", { parents: done })
       .catch(() => toast.error(t("error.history")));
     return ok;
   };

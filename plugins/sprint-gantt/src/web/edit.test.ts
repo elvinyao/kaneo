@@ -1,7 +1,13 @@
 import { describe, expect, it } from "vite-plus/test";
 import { dayFromYmd as d } from "../shared/day.js";
 import { makeCalendar } from "./calendar.js";
-import { applyChange, locate, outOfBounds, overflowingBoxes } from "./edit.js";
+import {
+  applyChange,
+  locate,
+  nearestValid,
+  outOfBounds,
+  overflowingBoxes,
+} from "./edit.js";
 import type { Kid, Model } from "./model.js";
 import { frame, item, kid, model } from "./test-model.js";
 
@@ -370,6 +376,67 @@ describe("applyChange: bars already outside their box", () => {
       calendar,
     );
     expect(onto).toBeNull();
+  });
+});
+
+describe("nearestValid", () => {
+  it("stops a move or a stretch at the limit it ran into", () => {
+    // k1 (Wed–Thu) pushed past p's Friday end stops at Thu–Fri.
+    const kid = nearestValid(
+      base(),
+      { kind: "kid", id: "k1" },
+      { mode: "move", start: d("2026-12-24") },
+      calendar,
+    );
+    expect(ymd(kid, "k1")).toEqual(["2026-12-17", "2026-12-18"]);
+    // q's start pulled past its own end stops on that end.
+    const start = nearestValid(
+      base(),
+      { kind: "item", id: "q" },
+      { mode: "start", day: d("2026-12-30") },
+      calendar,
+    );
+    expect(ymd(start, "q")).toEqual(["2026-12-23", "2026-12-23"]);
+    // q's end pushed past Sprint s's end stops on that end.
+    const end = nearestValid(
+      base(),
+      { kind: "item", id: "q" },
+      { mode: "end", day: d("2027-01-08") },
+      calendar,
+    );
+    expect(ymd(end, "q")).toEqual(["2026-12-21", "2026-12-31"]);
+    // Sprint s may not start after r, its earliest task.
+    const frame = nearestValid(
+      base(),
+      { kind: "frame", id: "s" },
+      { mode: "start", day: d("2026-12-10") },
+      calendar,
+    );
+    expect(frame?.frames[0]?.start).toBe(d("2026-12-02"));
+  });
+
+  it("gives nothing for an unknown task or a place it cannot go", () => {
+    const m = base();
+    expect(
+      nearestValid(
+        m,
+        { kind: "item", id: "nope" },
+        { mode: "end", day: 0 },
+        calendar,
+      ),
+    ).toBeNull();
+    expect(
+      nearestValid(
+        m,
+        { kind: "item", id: "x" },
+        {
+          mode: "move",
+          start: d("2026-12-08"),
+          place: { frameId: "nope", row: 0 },
+        },
+        calendar,
+      ),
+    ).toBeNull();
   });
 });
 

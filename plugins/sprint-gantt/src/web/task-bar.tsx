@@ -24,6 +24,17 @@ const fit = (text: string, width: number) => {
   return chars >= 2 ? text.slice(0, chars) : "";
 };
 
+// A task's name, dates, 工数 and assignee, shown when the pointer rests on it.
+export const summaryOf = (bar: Bar, workdays: number) =>
+  [
+    bar.title,
+    `${shortLabel(bar.start)}–${shortLabel(bar.end)}`,
+    `${workdays}d`,
+    bar.assigneeName,
+  ]
+    .filter(Boolean)
+    .join("  ");
+
 // A task's state, drawn over its 作業 colour: done fades, canceled is
 // hatched, and an open task past its end gets a red outline.
 export const stateOf = (bar: Bar, today: number) =>
@@ -54,16 +65,7 @@ export function TaskBar(props: Props) {
         rx={3}
         fill={props.fill}
       >
-        <title>
-          {[
-            bar.title,
-            `${shortLabel(bar.start)}–${shortLabel(bar.end)}`,
-            days,
-            bar.assigneeName,
-          ]
-            .filter(Boolean)
-            .join("  ")}
-        </title>
+        <title>{summaryOf(bar, props.workdays)}</title>
       </rect>
       {bar.status === "canceled" && (
         <rect

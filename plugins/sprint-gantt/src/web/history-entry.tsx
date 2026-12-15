@@ -1,6 +1,12 @@
 import type { TranslateFunction } from "@kaneo/plugin-sdk/web";
 import { RotateCcw } from "lucide-react";
-import type { ChangeEntry, ParentChange } from "../shared/history.js";
+import type { ReactNode } from "react";
+import type {
+  ArchiveChange,
+  ChangeEntry,
+  MoveChange,
+  ParentChange,
+} from "../shared/history.js";
 import type { RestoreTarget } from "./history-changes.js";
 import { spanText, time } from "./history-format.js";
 import { planSummary } from "./plan-summary.js";
@@ -8,24 +14,73 @@ import { planSummary } from "./plan-summary.js";
 type Props = {
   entry: ChangeEntry;
   canRestore: boolean;
+  // Whether a task is on the gantt now; archived or deleted ones are not.
+  present: (taskId: string) => boolean;
   titleOf: (taskId: string, saved: string) => string;
   nameOf: (userId: string | null) => string;
+  sprintName: (sprintId: string) => string;
   onRestore: (target: RestoreTarget) => void;
   onRestoreParent: (change: ParentChange) => void;
+  onRestoreMove: (change: MoveChange) => void;
+  onUnarchive: (change: ArchiveChange) => void;
   t: TranslateFunction;
 };
 
-// One logged change: who and when, plan changes in words, and task dates.
+// One logged change (or one person's run of them): who and when, plan
+// changes in words, and each task with where it started and ended up.
 export function HistoryEntry({ entry, ...props }: Props) {
   const { t } = props;
-  const lines = entry.plan
-    ? planSummary(entry.plan.before, entry.plan.after)
-    : [];
   const parents = entry.parents ?? [];
+  const moved = entry.moved ?? [];
+  const archived = entry.archived ?? [];
+  // A named move already says what the plan's rows and Sprints did.
+  const named = moved.length + parents.length > 0;
+  const lines = (
+    entry.plan ? planSummary(entry.plan.before, entry.plan.after) : []
+  ).filter((line) => !named || (line.key !== "moved" && line.key !== "rows"));
   // Older logs hold saves that changed nothing; there is nothing to show.
-  if (lines.length + entry.tasks.length + parents.length === 0) return null;
+  if (
+    lines.length +
+      entry.tasks.length +
+      parents.length +
+      moved.length +
+      archived.length ===
+    0
+  )
+    return null;
   const parentName = (ref: ParentChange["from"]) =>
     ref ? props.titleOf(ref.id, ref.title) : t("history.topLevel");
+  const placeText = (place: MoveChange["from"]) =>
+    "parentId" in place
+      ? t("history.lane", {
+          parent: props.titleOf(place.parentId, ""),
+          n: place.lane + 1,
+        })
+      : t("history.row", {
+          sprint: place.frameId
+            ? props.sprintName(place.frameId)
+            : t("create.noSprint"),
+          n: place.row + 1,
+        });
+  const restoreButton = (label: string, onClick: () => void) => (
+    <button
+      type="button"
+      className="ksg-icon"
+      aria-label={label}
+      title={label}
+      onClick={onClick}
+    >
+      <RotateCcw size={13} />
+    </button>
+  );
+  // A task that is no longer on the gantt cannot be put back from here.
+  const action = (id: string, button: ReactNode) =>
+    !props.present(id) ? (
+      <span className="ksg-muted ksg-gone">{t("history.gone")}</span>
+    ) : (
+      props.canRestore && button
+    );
+
   return (
     <li className="ksg-entry">
       <span className="ksg-muted">
@@ -40,9 +95,7 @@ export function HistoryEntry({ entry, ...props }: Props) {
         // Only a change from two known dates can be put back.
         const from = change.from;
         const back =
-          props.canRestore && from?.start && from.end
-            ? { start: from.start, end: from.end }
-            : null;
+          from?.start && from.end ? { start: from.start, end: from.end } : null;
         return (
           <span key={change.id} className="ksg-row">
             <span className="ksg-truncate">
@@ -51,23 +104,17 @@ export function HistoryEntry({ entry, ...props }: Props) {
             <span className="ksg-muted">
               {spanText(change.from)} → {spanText(change.to)}
             </span>
-            {back && (
-              <button
-                type="button"
-                className="ksg-icon"
-                aria-label={t("history.restoreTask")}
-                title={t("history.restoreTask")}
-                onClick={() =>
+            {back &&
+              action(
+                change.id,
+                restoreButton(t("history.restoreTask"), () =>
                   props.onRestore({
                     id: change.id,
                     title: change.title,
                     to: back,
-                  })
-                }
-              >
-                <RotateCcw size={13} />
-              </button>
-            )}
+                  }),
+                ),
+              )}
           </span>
         );
       })}
@@ -79,17 +126,46 @@ export function HistoryEntry({ entry, ...props }: Props) {
           <span className="ksg-muted">
             {parentName(change.from)} → {parentName(change.to)}
           </span>
-          {props.canRestore && (
-            <button
-              type="button"
-              className="ksg-icon"
-              aria-label={t("history.restoreParent")}
-              title={t("history.restoreParent")}
-              onClick={() => props.onRestoreParent(change)}
-            >
-              <RotateCcw size={13} />
-            </button>
+          {action(
+            change.id,
+            restoreButton(t("history.restoreParent"), () =>
+              props.onRestoreParent(change),
+            ),
           )}
+        </span>
+      ))}
+      {moved.map((change) => (
+        <span key={`move:${change.id}`} className="ksg-row">
+          <span className="ksg-truncate">
+            {props.titleOf(change.id, change.title)}
+          </span>
+          <span className="ksg-muted">
+            {placeText(change.from)} → {placeText(change.to)}
+          </span>
+          {action(
+            change.id,
+            restoreButton(t("history.restoreMove"), () =>
+              props.onRestoreMove(change),
+            ),
+          )}
+        </span>
+      ))}
+      {archived.map((change) => (
+        <span key={`archive:${change.id}`} className="ksg-row">
+          <span className="ksg-truncate">{change.title}</span>
+          <span className="ksg-muted">
+            {t(
+              entry.reason === "unarchive"
+                ? "history.unarchived"
+                : "history.archived",
+            )}
+          </span>
+          {entry.reason === "archive" &&
+            props.canRestore &&
+            !props.present(change.id) &&
+            restoreButton(t("history.unarchive"), () =>
+              props.onUnarchive(change),
+            )}
         </span>
       ))}
     </li>

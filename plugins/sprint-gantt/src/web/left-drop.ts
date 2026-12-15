@@ -108,19 +108,38 @@ export function leftDrop(
       return between(index + 1, band.y + band.h);
     }
   }
-  // Below everything: the end of the last group.
-  const last = layout.groups.at(-1);
-  if (!last || y < last.bottom - 1) return null;
-  const frameId = last.frame?.id ?? null;
-  const count = last.bands.filter((b) => b.item).length;
-  return {
-    place: {
-      frameId,
-      row:
-        dragged.kind === "item" && dragged.frameId === frameId
-          ? count - 1
-          : count,
-    },
-    mark: { line: last.bottom },
-  };
+  // Between groups (the gap or the divider) or past either end: the nearer
+  // of the end of a group and the start of the next, so a drop always lands.
+  let nearest: LeftDrop | null = null;
+  let distance = Number.POSITIVE_INFINITY;
+  for (const group of layout.groups) {
+    const frameId = group.frame?.id ?? null;
+    const count =
+      group.frame && group.collapsed
+        ? group.frame.rows
+        : group.bands.filter((b) => b.item).length;
+    const own = dragged.kind === "item" && dragged.frameId === frameId;
+    const first = group.bands[0];
+    const ends: [number, LeftDrop][] = [
+      [
+        group.bottom,
+        {
+          place: { frameId, row: own ? count - 1 : count },
+          mark: { line: group.bottom },
+        },
+      ],
+    ];
+    if (first)
+      ends.push([
+        first.y,
+        { place: { frameId, row: 0 }, mark: { line: first.y } },
+      ]);
+    for (const [line, drop] of ends) {
+      if (Math.abs(y - line) < distance) {
+        distance = Math.abs(y - line);
+        nearest = drop;
+      }
+    }
+  }
+  return nearest;
 }

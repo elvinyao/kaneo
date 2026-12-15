@@ -70,9 +70,22 @@ describe("leftDrop", () => {
       place: { frameId: "s1", row: 1 },
       mark: { line: blank.y },
     });
-    // Above header or in a gap/divider between groups: nothing.
-    expect(leftDrop(layout, 5, dragKid, () => false)).toBeNull();
-    expect(leftDrop(layout, s1.bottom + 2, dragKid, () => false)).toBeNull();
+    // In a gap between groups: the nearer of the end of s1 and the next start.
+    expect(leftDrop(layout, s1.bottom + 2, dragKid, () => false)).toEqual({
+      place: { frameId: "s1", row: 2 },
+      mark: { line: s1.bottom },
+    });
+    const firstLoose = loose.bands[0];
+    if (!firstLoose) throw new Error("loose");
+    expect(leftDrop(layout, firstLoose.y - 1, dragKid, () => false)).toEqual({
+      place: { frameId: null, row: 0 },
+      mark: { line: firstLoose.y },
+    });
+    // Above the first header: the start of the first Sprint's rows.
+    expect(leftDrop(layout, 5, dragKid, () => false)?.place).toEqual({
+      frameId: "s1",
+      row: 0,
+    });
     // Below everything: end of the last group, adjusting for a task from it.
     expect(leftDrop(layout, loose.bottom + 10, dragKid, () => false)).toEqual({
       place: { frameId: null, row: 1 },
@@ -84,14 +97,14 @@ describe("leftDrop", () => {
       place: { frameId: null, row: 0 },
       mark: { line: loose.bottom },
     });
-    // When the last group is a folded Sprint, frameId is preserved.
+    // Below a folded Sprint that is last: after its hidden rows.
     const foldedLast = layoutRows(
       model([m().frames[1] as never]),
       new Set(["s2"]),
     );
     expect(leftDrop(foldedLast, 200, dragKid, () => false)?.place).toEqual({
       frameId: "s2",
-      row: 0,
+      row: 1,
     });
   });
 

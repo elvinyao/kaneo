@@ -259,6 +259,131 @@ describe("change log", () => {
   });
 });
 
+describe("moves and archiving", () => {
+  it("names where a task went, and puts it back there", async () => {
+    const host = fakeHost({
+      role: "owner",
+      tasks: [
+        task("a", "2026-12-14", "2026-12-15"),
+        task("b", "2026-12-17", "2026-12-18"),
+        task("p", "2026-12-14", "2026-12-25"),
+        task("k", "2026-12-15", "2026-12-16"),
+        task("j", "2026-12-15", "2026-12-18"),
+      ],
+      relations: [subtask("p", "k"), subtask("p", "j")],
+    });
+    const sprint = await addSprint(host, "S", "2026-12-14", "2027-01-08");
+    await host.server.call("owner", "PUT", `${P}/arrangement`, {
+      rev: 1,
+      membership: {},
+      rows: { b: 0, a: 1, p: 2 },
+      lanes: { k: 0, j: 1 },
+    });
+    // A minute apart, so they stay two entries.
+    vi.setSystemTime(NOW.getTime() + 60_000);
+    await host.server.call("owner", "POST", `${P}/history`, {
+      reason: "move",
+      tasks: [],
+      moved: [
+        {
+          id: "a",
+          title: "a",
+          from: { frameId: null, row: 0 },
+          to: { frameId: null, row: 1 },
+        },
+        {
+          id: "gone",
+          title: "Gone",
+          from: { frameId: sprint, row: 0 },
+          to: { frameId: "old-sprint", row: 2 },
+        },
+      ],
+    });
+    vi.setSystemTime(NOW.getTime() + 180_000);
+    await host.server.call("owner", "POST", `${P}/history`, {
+      reason: "move",
+      tasks: [],
+      moved: [
+        {
+          id: "k",
+          title: "k",
+          from: { parentId: "p", lane: 2 },
+          to: { parentId: "p", lane: 0 },
+        },
+      ],
+    });
+    vi.setSystemTime(NOW);
+    await openGantt("a");
+    const dialog = await openHistory();
+    expect(
+      await within(dialog).findByText("No Sprint, row 1 → No Sprint, row 2"),
+    ).toBeTruthy();
+    expect(within(dialog).getByText("S, row 1 → —, row 3")).toBeTruthy();
+    expect(within(dialog).getByText("p, lane 3 → p, lane 1")).toBeTruthy();
+    // A task no longer on the gantt cannot be put back.
+    expect(within(dialog).getByText("no longer on the gantt")).toBeTruthy();
+    expect(
+      within(dialog).getAllByRole("button", { name: "Put back where it was" }),
+    ).toHaveLength(2);
+    // Each restore is itself logged, so find the button by its line.
+    const putBack = (line: string) =>
+      fireEvent.click(
+        within(
+          within(dialog).getByText(line).closest(".ksg-row") as HTMLElement,
+        ).getByRole("button", { name: "Put back where it was" }),
+      );
+    vi.setSystemTime(NOW.getTime() + 600_000);
+    // k goes back below j, which overlaps it.
+    putBack("p, lane 3 → p, lane 1");
+    await waitFor(async () =>
+      expect(
+        (await host.server.call("owner", "GET", `${P}/plan`)).body.lanes,
+      ).toMatchObject({ k: 1, j: 0 }),
+    );
+    putBack("No Sprint, row 1 → No Sprint, row 2");
+    await waitFor(async () =>
+      expect(
+        (await host.server.call("owner", "GET", `${P}/plan`)).body.rows,
+      ).toMatchObject({ a: 0, b: 1 }),
+    );
+    vi.setSystemTime(NOW);
+  });
+
+  it("shows archiving, and puts back a task that is still archived", async () => {
+    const host = fakeHost({
+      role: "owner",
+      tasks: [
+        task("a", "2026-12-14", "2026-12-15"),
+        task("z", "2026-12-14", "2026-12-15", { status: "archived" }),
+      ],
+    });
+    for (const [reason, id, minute] of [
+      ["archive", "z", 0],
+      ["archive", "a", 2],
+      ["unarchive", "a", 4],
+    ] as const) {
+      vi.setSystemTime(NOW.getTime() + minute * 60_000);
+      await host.server.call("owner", "POST", `${P}/history`, {
+        reason,
+        tasks: [],
+        archived: [{ id, title: id, status: "to-do" }],
+      });
+    }
+    vi.setSystemTime(NOW);
+    await openGantt("a");
+    const dialog = await openHistory();
+    expect(await within(dialog).findByText("put back")).toBeTruthy();
+    expect(within(dialog).getAllByText("archived")).toHaveLength(2);
+    // Only z is still archived, so only z offers to come back.
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Put back on the gantt" }),
+    );
+    await waitFor(() =>
+      expect(host.tasks().find((x) => x.id === "z")?.status).toBe("to-do"),
+    );
+  });
+});
+
 describe("entries Kaneo or older versions wrote", () => {
   it("show no name for changes nobody made in the gantt", async () => {
     const host = fakeHost({ tasks: [task("a", "2026-12-14", "2026-12-18")] });

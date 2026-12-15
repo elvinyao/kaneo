@@ -85,12 +85,12 @@ test.describe("dragging", () => {
     const y = start.y + start.height / 2;
     await mouse.move(x, y);
     await mouse.down();
-    // A step per day, so it passes the last place that fits.
-    await mouse.move(x + 20 * day, y, { steps: 20 });
+    // One quick jump far past the end: it still stops at the edge.
+    await mouse.move(x + 20 * day, y, { steps: 2 });
     await expect(gantt.box(parent)).toHaveClass(/ksg-hit/);
     await mouse.up();
     await expect(gantt.box(parent)).not.toHaveClass(/ksg-hit/);
-    // It stays at the last place that fit.
+    // Against the parent's end, not short of it.
     await expect
       .poll(() => kaneo.dates(kid))
       .toEqual({ start: "2026-12-23", end: "2026-12-25" });
@@ -209,12 +209,13 @@ test.describe("rows", () => {
 
     // Even non-overlapping top-level tasks sit on separate rows.
     expect(await top(c)).toBeGreaterThan(await top(b));
-    // Drag Beta into the Sprint's empty row under Alpha.
+    // Drag Beta into the middle of the Sprint's slim empty row under Alpha:
+    // a bar sits 6px into its 32px row, and Beta is grabbed 10px down.
     await gantt.drag(
       gantt.bar(b),
       0,
       "move",
-      (await top(a)) + 32 - (await top(b)),
+      (await top(a)) + 21 - (await top(b)),
     );
     await expect
       .poll(async () => (await kaneo.plan(project)).membership[b])

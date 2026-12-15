@@ -1,6 +1,7 @@
 import type { TranslateFunction } from "@kaneo/plugin-sdk/web";
-import { type FormEvent, useState } from "react";
-import { allItems, type Model } from "./model.js";
+import { type FormEvent, useEffect, useState } from "react";
+import type { Model } from "./model.js";
+import { PlacePicker, type PlaceOption } from "./place-picker.js";
 import type { NewWhere } from "./place-new.js";
 
 export type NewTask = {
@@ -19,6 +20,9 @@ type Props = {
   members: ReadonlyMap<string, string>;
   // The Sprint picked at first: the one running today, if any.
   sprintId: string | null;
+  // The task selected on the gantt: new tasks go under it (or beside it,
+  // under its parent, when it is a sub-task).
+  selectedId: string | null;
   onCreate: (task: NewTask) => Promise<boolean>;
   t: TranslateFunction;
 };
@@ -48,13 +52,44 @@ export function CreateBar(props: Props) {
   const [assigneeId, setAssigneeId] = useState("");
   const [busy, setBusy] = useState(false);
 
-  const valid = new Set([
-    encode({ kind: "item", sprintId: null }),
-    ...model.frames.map((f) => encode({ kind: "item", sprintId: f.id })),
-    ...allItems(model).map((i) => encode({ kind: "kid", parentId: i.id })),
+  // Each Sprint, then its tasks to put a sub-task under; the same below
+  // every Sprint.
+  const options: PlaceOption[] = [
+    ...model.frames.map((f) => ({ group: f.name, items: f.items, id: f.id })),
+    { group: t("create.noSprint"), items: model.loose, id: null },
+  ].flatMap(({ group, items, id }) => [
+    {
+      group,
+      value: encode({ kind: "item", sprintId: id }),
+      label: id ? t("create.inSprint", { name: group }) : group,
+    },
+    ...items.map((item) => ({
+      group,
+      value: encode({ kind: "kid", parentId: item.id }),
+      label: t("create.under", { title: item.title }),
+    })),
   ]);
-  const picked = valid.has(where) ? where : fallback;
+  const picked = options.some((o) => o.value === where) ? where : fallback;
   const isKid = picked.startsWith("kid:");
+
+  // Selecting a task on the gantt aims the next task at it.
+  useEffect(() => {
+    if (!props.selectedId) return;
+    for (const item of [
+      ...model.frames.flatMap((f) => f.items),
+      ...model.loose,
+    ]) {
+      if (
+        item.id === props.selectedId ||
+        item.kids.some((k) => k.id === props.selectedId)
+      ) {
+        setWhere(encode({ kind: "kid", parentId: item.id }));
+        return;
+      }
+    }
+    // The model is read only when the selection changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [props.selectedId]);
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
@@ -86,33 +121,19 @@ export function CreateBar(props: Props) {
         value={title}
         onChange={(e) => setTitle(e.target.value)}
       />
-      <select
-        className="ksg-input"
-        aria-label={t("create.where")}
+      <PlacePicker
+        label={t("create.where")}
+        searchLabel={t("create.search")}
+        noMatch={t("create.noMatch")}
         value={picked}
-        onChange={(e) => setWhere(e.target.value)}
-      >
-        {model.frames.map((f) => (
-          <option key={f.id} value={encode({ kind: "item", sprintId: f.id })}>
-            {f.name}
-          </option>
-        ))}
-        <option value={encode({ kind: "item", sprintId: null })}>
-          {t("create.noSprint")}
-        </option>
-        {allItems(model).map((item) => (
-          <option
-            key={item.id}
-            value={encode({ kind: "kid", parentId: item.id })}
-          >
-            {t("create.under", { title: item.title })}
-          </option>
-        ))}
-      </select>
+        options={options}
+        onChange={setWhere}
+      />
       {props.kindOptions.length > 0 && !isKid && (
         <select
           className="ksg-input"
           aria-label={t("create.kind")}
+          title={t("create.kind")}
           value={kind}
           onChange={(e) => setKind(e.target.value)}
         >
@@ -127,6 +148,7 @@ export function CreateBar(props: Props) {
         <select
           className="ksg-input"
           aria-label={t("create.work")}
+          title={t("create.work")}
           value={work}
           onChange={(e) => setWork(e.target.value)}
         >
@@ -145,6 +167,7 @@ export function CreateBar(props: Props) {
           min={1}
           max={250}
           aria-label={t("create.workdays")}
+          title={t("create.workdays")}
           value={workdays}
           onChange={(e) => setWorkdays(Math.max(1, Number(e.target.value)))}
         />
@@ -153,6 +176,7 @@ export function CreateBar(props: Props) {
       <select
         className="ksg-input"
         aria-label={t("create.assignee")}
+        title={t("create.assignee")}
         value={assigneeId}
         onChange={(e) => setAssigneeId(e.target.value)}
       >

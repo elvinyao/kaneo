@@ -78,14 +78,16 @@ export function useCreateTask(projectId: string) {
         queryClient.invalidateQueries({ queryKey: ["tasks", projectId] }),
       ]);
       await history
-        .logChange("create", [
-          {
-            id: task.id,
-            title: task.title,
-            from: null,
-            to: { start: ymdFromDay(start), end: ymdFromDay(end) },
-          },
-        ])
+        .logChange("create", {
+          tasks: [
+            {
+              id: task.id,
+              title: task.title,
+              from: null,
+              to: { start: ymdFromDay(start), end: ymdFromDay(end) },
+            },
+          ],
+        })
         .catch(() => undefined);
       return true;
     } catch {

@@ -23,7 +23,7 @@ const enUS = {
     confirmRemove: "Delete Sprint, keep its tasks",
   },
   columns: { name: "Name", assignee: "Assignee", workdays: "Days" },
-  left: { move: "Move {{name}}" },
+  left: { move: "Move {{name}}", resize: "Resize the name column" },
   kind: { theme: "Theme", adhoc: "Ad hoc", other: "Task" },
   create: {
     title: "New task",
@@ -31,6 +31,9 @@ const enUS = {
     where: "Put in",
     noSprint: "No Sprint",
     under: "Sub-task of {{title}}",
+    inSprint: "{{name}} (top level)",
+    search: "Find a Sprint or task",
+    noMatch: "Nothing matches",
     kind: "種別",
     work: "作業",
     workdays: "Working days",
@@ -38,10 +41,12 @@ const enUS = {
     assignee: "Assignee",
     submit: "Add",
   },
-  delete: {
-    selected: "Delete selected",
-    confirm: "Confirm delete",
-    confirmWithKids: "Delete, keep sub-tasks",
+  archive: {
+    selected: "Archive selected",
+    confirm: "Archive “{{name}}”",
+    confirmWithKids: "Archive “{{name}}”, keep its {{count}} sub-tasks",
+    done: "Archived “{{name}}”",
+    undo: "Undo",
   },
   colors: {
     title: "Colours",
@@ -59,6 +64,13 @@ const enUS = {
     restoreTask: "Restore these dates",
     restoreParent: "Put back under the earlier parent",
     topLevel: "(top level)",
+    restoreMove: "Put back where it was",
+    row: "{{sprint}}, row {{n}}",
+    lane: "{{parent}}, lane {{n}}",
+    gone: "no longer on the gantt",
+    archived: "archived",
+    unarchived: "put back",
+    unarchive: "Put back on the gantt",
     restoreAll: "Restore this version",
     leave: "Back to now",
     plan: {
@@ -99,6 +111,7 @@ const enUS = {
     save: "Could not save the change. Try again.",
     conflict: "Someone changed the plan first. Showing the latest.",
     history: "Saved, but the change was not added to history.",
+    unarchive: "Could not put the task back.",
   },
 };
 
@@ -125,7 +138,7 @@ const jaJP: typeof enUS = {
     confirmRemove: "削除する（タスクは残す）",
   },
   columns: { name: "名称", assignee: "担当", workdays: "工数" },
-  left: { move: "{{name}} を移動" },
+  left: { move: "{{name}} を移動", resize: "名称列の幅を変える" },
   kind: { theme: "テーマ", adhoc: "一時タスク", other: "タスク" },
   create: {
     title: "新しいタスク",
@@ -133,6 +146,9 @@ const jaJP: typeof enUS = {
     where: "配置先",
     noSprint: "スプリントなし",
     under: "{{title}} の子タスク",
+    inSprint: "{{name}}（トップ）",
+    search: "スプリントやタスクを検索",
+    noMatch: "該当なし",
     kind: "種別",
     work: "作業",
     workdays: "工数（稼働日）",
@@ -140,10 +156,12 @@ const jaJP: typeof enUS = {
     assignee: "担当",
     submit: "追加",
   },
-  delete: {
-    selected: "選択を削除",
-    confirm: "削除する",
-    confirmWithKids: "削除する（子タスクは残る）",
+  archive: {
+    selected: "選択をアーカイブ",
+    confirm: "「{{name}}」をアーカイブ",
+    confirmWithKids: "「{{name}}」をアーカイブ（子タスク {{count}} 件は残る）",
+    done: "「{{name}}」をアーカイブしました",
+    undo: "元に戻す",
   },
   colors: {
     title: "色",
@@ -161,6 +179,13 @@ const jaJP: typeof enUS = {
     restoreTask: "この日付に戻す",
     restoreParent: "元の親タスクに戻す",
     topLevel: "（トップ）",
+    restoreMove: "元の位置に戻す",
+    row: "{{sprint}} の {{n}} 行目",
+    lane: "{{parent}} の {{n}} 段目",
+    gone: "ガントにない",
+    archived: "アーカイブ",
+    unarchived: "元に戻した",
+    unarchive: "ガントに戻す",
     restoreAll: "このバージョンに戻す",
     leave: "現在に戻る",
     plan: {
@@ -201,6 +226,7 @@ const jaJP: typeof enUS = {
     save: "保存できませんでした。もう一度お試しください。",
     conflict: "先に他の人が計画を変更しました。最新の状態を表示します。",
     history: "保存しましたが、履歴に記録できませんでした。",
+    unarchive: "タスクを元に戻せませんでした。",
   },
 };
 
@@ -227,7 +253,7 @@ const zhCN: typeof enUS = {
     confirmRemove: "删除（保留任务）",
   },
   columns: { name: "名称", assignee: "负责人", workdays: "工数" },
-  left: { move: "移动 {{name}}" },
+  left: { move: "移动 {{name}}", resize: "调整名称列的宽度" },
   kind: { theme: "テーマ", adhoc: "一時タスク", other: "任务" },
   create: {
     title: "新建任务",
@@ -235,6 +261,9 @@ const zhCN: typeof enUS = {
     where: "放到",
     noSprint: "不属于 Sprint",
     under: "{{title}} 的子任务",
+    inSprint: "{{name}}（顶层）",
+    search: "搜索 Sprint 或 task",
+    noMatch: "没有匹配的",
     kind: "種別",
     work: "作業",
     workdays: "工数（稼働日）",
@@ -242,10 +271,12 @@ const zhCN: typeof enUS = {
     assignee: "负责人",
     submit: "添加",
   },
-  delete: {
-    selected: "删除选中",
-    confirm: "确认删除",
-    confirmWithKids: "删除（保留子任务）",
+  archive: {
+    selected: "归档选中",
+    confirm: "归档「{{name}}」",
+    confirmWithKids: "归档「{{name}}」（{{count}} 个子 task 留下）",
+    done: "已归档「{{name}}」",
+    undo: "撤销",
   },
   colors: {
     title: "颜色",
@@ -263,6 +294,13 @@ const zhCN: typeof enUS = {
     restoreTask: "恢复到这个日期",
     restoreParent: "放回原来的父 task",
     topLevel: "（顶层）",
+    restoreMove: "放回原来的位置",
+    row: "{{sprint}} 第 {{n}} 行",
+    lane: "{{parent}} 第 {{n}} 层",
+    gone: "已不在甘特上",
+    archived: "已归档",
+    unarchived: "已恢复",
+    unarchive: "放回甘特",
     restoreAll: "恢复这个版本",
     leave: "回到现在",
     plan: {
@@ -302,6 +340,7 @@ const zhCN: typeof enUS = {
     save: "保存失败，请重试。",
     conflict: "别人先修改了计划，已显示最新状态。",
     history: "已保存，但没能记入历史。",
+    unarchive: "没能把 task 放回来。",
   },
 };
 

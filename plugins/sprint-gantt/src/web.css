@@ -89,13 +89,31 @@
 .ksg-left-head { gap: 0.25rem; }
 .ksg-left-head > .ksg-grow { margin-left: 0.25rem; }
 /* Sub-tasks line up under their parent's name, past the grip and chevron. */
-.ksg-left-kid { padding-left: 2.9rem; font-size: 0.75rem; color: var(--muted-foreground); }
+.ksg-left-kid { padding-left: 2.4rem; font-size: 0.75rem; color: var(--muted-foreground); }
 .ksg-kid-list { display: flex; align-items: center; min-width: 0; overflow: hidden; }
 .ksg-kid-list > .ksg-muted { flex: none; }
 .ksg-kid-name { display: inline-flex; align-items: center; flex: 0 1 auto; min-width: 0; }
 .ksg-chevron-space { flex: 0 0 19px; }
-.ksg-grip { cursor: grab; touch-action: none; opacity: 0.35; padding: 0; }
+/* A 22px target around a 14px icon: easy to hit without taking more room. */
+.ksg-grip {
+  cursor: grab; touch-action: none; opacity: 0.45; padding: 0;
+  flex: 0 0 22px; width: 22px; align-self: stretch; justify-content: center;
+}
 .ksg-left-item:hover .ksg-grip, .ksg-grip:focus-visible { opacity: 1; }
+.ksg-grip:hover { background: var(--muted); }
+.ksg-left-resizer {
+  position: absolute; top: 0; bottom: 0; right: -4px; width: 8px; z-index: 2;
+  cursor: col-resize; touch-action: none;
+}
+.ksg-left-resizer:hover, .ksg-left-resizer:focus-visible {
+  background: color-mix(in srgb, var(--primary) 35%, transparent);
+}
+/* The row or lane a dragged task will land in, in both columns. */
+.ksg-drop-target { fill: color-mix(in srgb, var(--primary) 12%, transparent); pointer-events: none; }
+div.ksg-drop-target {
+  position: absolute; left: 0; right: 0; pointer-events: none;
+  background: color-mix(in srgb, var(--primary) 12%, transparent);
+}
 .ksg-drop-line {
   position: absolute; left: 0; right: 0; height: 2px; margin-top: -1px;
   background: var(--primary); pointer-events: none;
@@ -107,6 +125,26 @@
 }
 .ksg-col-who { flex: 0 0 6.5rem; }
 .ksg-col-days { flex: 0 0 3rem; text-align: right; font-variant-numeric: tabular-nums; }
+.ksg-gone { font-style: italic; }
+/* The quick-add bar's searchable "put in" list. */
+.ksg-picker { position: relative; display: inline-flex; }
+.ksg-picker-button { max-width: 16rem; text-align: left; }
+.ksg-picker-pop {
+  position: absolute; top: calc(100% + 2px); left: 0; z-index: 20; width: 20rem;
+  display: flex; flex-direction: column; gap: 0.25rem; padding: 0.35rem;
+  background: var(--popover, var(--background)); border: 1px solid var(--border);
+  border-radius: 0.5rem; box-shadow: 0 6px 20px rgb(0 0 0 / 0.18);
+}
+.ksg-picker-list { display: flex; flex-direction: column; max-height: 18rem; overflow-y: auto; }
+.ksg-picker-group { padding: 0.35rem 0.4rem 0.1rem; font-size: 0.7rem; color: var(--muted-foreground); }
+.ksg-picker-option {
+  text-align: left; padding: 0.25rem 0.5rem; border-radius: 0.3rem; font-size: 0.8125rem;
+  background: none; border: 0; color: inherit; cursor: pointer;
+}
+.ksg-picker-option:hover, .ksg-picker-option.ksg-active { background: var(--accent); }
+.ksg-picker-option[aria-pressed="true"] { font-weight: 600; }
+.ksg-picker-empty { padding: 0.35rem 0.5rem; font-size: 0.8125rem; }
+.ksg-archived { gap: 0.4rem; min-width: 0; max-width: 32rem; }
 .ksg-left-divider { position: absolute; left: 0; right: 0; border-bottom: 2px solid var(--border); }
 
 /* Timeline: scrolls sideways under a fixed left column. */

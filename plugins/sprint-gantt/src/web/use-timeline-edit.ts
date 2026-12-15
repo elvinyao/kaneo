@@ -10,13 +10,14 @@ import { caughtUp } from "./caught-up.js";
 import {
   applyChange,
   type Change,
+  nearestValid,
   type Located,
   locate,
   type Place,
   type Target,
 } from "./edit.js";
 import { isKey, keyChanges } from "./keyboard.js";
-import { boxAt, type Layout, laneAt, rowAt } from "./layout.js";
+import { type Box, boxAt, type Layout, laneAt, rowAt } from "./layout.js";
 import type { Model } from "./model.js";
 import type { Scale } from "./scale.js";
 
@@ -33,9 +34,11 @@ type Press = {
   y0: number;
   localX0: number;
   base: Model;
-  // The box that gets an empty lane to drop into, once the drag starts.
+  // The box that gets an empty lane to drop into while the pointer is in it.
   lane: string | null;
-  // The layout the drag started on, with that empty lane.
+  // Whether that lane is drawn now.
+  laneShown: boolean;
+  // The layout the drag is read against, with that lane when it is drawn.
   layout: Layout;
   draft: Model;
   moved: boolean;
@@ -49,7 +52,8 @@ type Options = {
   collapsed: ReadonlySet<string>;
   // The layout drawn, with an empty lane in the box of `laneOf`.
   layoutOf: (model: Model, laneOf: string | null) => Layout;
-  onCommit: (before: Model, after: Model) => void;
+  // What was moved or stretched: a task, or a Sprint.
+  onCommit: (before: Model, after: Model, target: Target) => void;
   onOpen: (taskId: string) => void;
 };
 
@@ -70,8 +74,7 @@ function containerOf(model: Model, target: Target) {
 type TaskAt = Exclude<Located, { kind: "frame" }>;
 
 // Where a dragged task would go at height y: a lane of the box under the
-// pointer (a task with sub-tasks never goes in a box), else a row. Over a
-// Sprint's header or a folded Sprint it stays where it is.
+// pointer (a task with sub-tasks never goes in a box), else the nearest row.
 function placeAt(layout: Layout, y: number, at: TaskAt): Place | undefined {
   const box = boxAt(layout, y);
   const fits =
@@ -79,7 +82,7 @@ function placeAt(layout: Layout, y: number, at: TaskAt): Place | undefined {
     (at.kind === "kid" ||
       (box.item.id !== at.item.id && at.item.kids.length === 0));
   if (fits) return { parentId: box.item.id, lane: laneAt(box, y) };
-  return rowAt(layout, y) ?? undefined;
+  return rowAt(layout, y);
 }
 
 // What to highlight when a move is held back: the box or Sprint it was
@@ -98,6 +101,8 @@ export function useTimelineEdit(o: Options) {
   const [draft, setDraft] = useState<Model | null>(null);
   // The box a sub-task is dragged in, which shows an empty lane to drop into.
   const [laneOf, setLaneOf] = useState<string | null>(null);
+  // The task being dragged, once it moves, to highlight where it goes.
+  const [movingId, setMovingId] = useState<string | null>(null);
   const [selected, setSelected] = useState<Target | null>(null);
   // The last committed edit, and once saved, what stays drawn until Kaneo's
   // data shows it.
@@ -125,10 +130,10 @@ export function useTimelineEdit(o: Options) {
   // Start from what is drawn, which may be ahead of Kaneo's data.
   const current = () => drawn ?? o.model;
 
-  const commit = (base: Model, next: Model) => {
+  const commit = (base: Model, next: Model, target: Target) => {
     committed.current = { base, draft: next };
     setDraft(next);
-    o.onCommit(base, next);
+    o.onCommit(base, next, target);
   };
 
   const local = (e: { clientX: number; clientY: number }, svg: Element) => {
@@ -166,6 +171,7 @@ export function useTimelineEdit(o: Options) {
       localX0: local(e, e.currentTarget).x,
       base: model,
       lane,
+      laneShown: lane !== null,
       layout: o.layoutOf(model, lane),
       draft: model,
       moved: false,
@@ -201,29 +207,41 @@ export function useTimelineEdit(o: Options) {
       Math.abs(e.clientY - p.y0) < CLICK_SLOP;
     if (!p.moved && still) return;
     p.moved = true;
-    setLaneOf(p.lane);
+    if (p.mode === "move" && p.target.kind !== "frame")
+      setMovingId(p.target.id);
     const { x, y } = local(e, e.currentTarget);
-    const change = changeFor(p, x, y);
-    const next = applyChange(p.base, p.target, change, o.calendar);
-    // Held back: stay at the last good place and show what holds it.
-    if (!next) {
-      setHitId(holderOf(change, p.container));
-      return;
+    // The spare lane is drawn only while the pointer is in its box, so the
+    // rows below stay where they were once the pointer leaves it.
+    if (p.lane) {
+      // The parent's box is drawn while its sub-task is.
+      const box = p.layout.boxes.find((b) => b.item.id === p.lane) as Box;
+      const inside = y >= box.y && y < box.y + box.h;
+      if (inside !== p.laneShown) {
+        p.laneShown = inside;
+        p.layout = o.layoutOf(p.base, inside ? p.lane : null);
+      }
     }
+    setLaneOf(p.laneShown ? p.lane : null);
+    const change = changeFor(p, x, y);
+    const exact = applyChange(p.base, p.target, change, o.calendar);
+    // Past a limit, the task stops at the edge and the box holding it lights.
+    const next = exact ?? nearestValid(p.base, p.target, change, o.calendar);
+    setHitId(exact ? null : holderOf(change, p.container));
+    if (!next) return;
     p.draft = next;
     setDraft(next);
-    setHitId(null);
   };
   const finish = (keep: boolean) => {
     const p = press.current;
     press.current = null;
     setHitId(null);
     setLaneOf(null);
+    setMovingId(null);
     if (!p || !keep || !p.moved || same(p.base, p.draft)) {
       setDraft(null);
       return;
     }
-    commit(p.base, p.draft);
+    commit(p.base, p.draft, p.target);
   };
 
   const onKeyDown = (e: KeyboardEvent<SVGSVGElement>) => {
@@ -256,7 +274,7 @@ export function useTimelineEdit(o: Options) {
       }
       if (!same(model, next)) {
         setHitId(null);
-        commit(model, next);
+        commit(model, next, selected);
         return;
       }
     }
@@ -277,7 +295,7 @@ export function useTimelineEdit(o: Options) {
       return;
     }
     setHitId(null);
-    if (!same(model, next)) commit(model, next);
+    if (!same(model, next)) commit(model, next, target);
   };
 
   const onDoubleClick = () => {
@@ -287,6 +305,7 @@ export function useTimelineEdit(o: Options) {
   return {
     draft: drawn,
     laneOf,
+    movingId,
     moveTo,
     selectedId: selected?.id ?? null,
     clearSelection: () => setSelected(null),

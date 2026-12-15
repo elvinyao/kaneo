@@ -82,6 +82,11 @@ export class Kaneo {
     return columns.flatMap((c) => c.tasks ?? []);
   }
 
+  async status(taskId: string): Promise<string> {
+    const task = await this.call("GET", `task/${taskId}`);
+    return task.status;
+  }
+
   async dates(taskId: string): Promise<Dates> {
     const task = await this.call("GET", `task/${taskId}`);
     return { start: ymd(task.startDate), end: ymd(task.dueDate) };

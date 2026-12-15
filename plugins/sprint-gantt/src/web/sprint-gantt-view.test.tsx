@@ -216,6 +216,43 @@ describe("scales and settings", () => {
     expect(pressed()).toEqual(["Quarter"]);
   });
 
+  it("lets a person widen the name column, and keeps the width", async () => {
+    fakeHost({ tasks: [task("a long task name", "2026-12-14", "2026-12-18")] });
+    const view = await openGantt("a long task name");
+    // The full name, dates and 工数 show on hover, however narrow the column.
+    expect(
+      screen.getAllByRole("button", { name: "a long task name" })[0]?.title,
+    ).toBe("a long task name  12/14–12/18  5d");
+    const column = () => document.querySelector<HTMLElement>(".ksg-left");
+    const edge = screen.getByRole("separator", {
+      name: "Resize the name column",
+    });
+    expect(column()?.style.flexBasis).toBe("360px");
+    fireEvent.pointerDown(edge, { button: 0, clientX: 360, pointerId: 1 });
+    fireEvent.pointerMove(edge, { clientX: 460, pointerId: 1 });
+    fireEvent.pointerUp(edge, { pointerId: 1 });
+    expect(column()?.style.flexBasis).toBe("460px");
+    // Moving without a press, or pressing another button, does nothing.
+    fireEvent.pointerMove(edge, { clientX: 900, pointerId: 1 });
+    fireEvent.pointerDown(edge, { button: 2, clientX: 460, pointerId: 1 });
+    fireEvent.pointerMove(edge, { clientX: 900, pointerId: 1 });
+    expect(column()?.style.flexBasis).toBe("460px");
+    fireEvent.pointerUp(edge, { pointerId: 1 });
+    // Kept between visits; arrow keys step it, within its limits.
+    view.unmount();
+    await openGantt("a long task name");
+    expect(column()?.style.flexBasis).toBe("460px");
+    const again = screen.getByRole("separator");
+    fireEvent.keyDown(again, { key: "ArrowLeft" });
+    expect(column()?.style.flexBasis).toBe("440px");
+    fireEvent.keyDown(again, { key: "Enter" });
+    fireEvent.pointerDown(again, { button: 0, clientX: 0, pointerId: 1 });
+    fireEvent.pointerMove(again, { clientX: -1000, pointerId: 1 });
+    expect(column()?.style.flexBasis).toBe("240px");
+    fireEvent.pointerMove(again, { clientX: 2000, pointerId: 1 });
+    expect(column()?.style.flexBasis).toBe("720px");
+  });
+
   it("starts from the defaults for another user", async () => {
     window.localStorage.setItem(
       "kaneo-sprint-gantt:user-owner:ws1:scale",
@@ -338,7 +375,7 @@ describe("who may change what", () => {
       expect(screen.queryByRole("form", { name: "New task" })).toBeNull();
       expect(document.querySelector("[data-hit=handle]")).toBeNull();
       expect(
-        screen.queryByRole("button", { name: "Delete selected" }),
+        screen.queryByRole("button", { name: "Archive selected" }),
       ).toBeNull();
       expect(document.querySelector(".ksg-grip")).toBeNull();
       expect(screen.getByText("S").tagName).toBe("SPAN");
@@ -351,7 +388,7 @@ describe("who may change what", () => {
       );
       expect(document.querySelector("[data-hit=handle]")).toBeNull();
       expect(
-        screen.queryByRole("button", { name: "Delete selected" }),
+        screen.queryByRole("button", { name: "Archive selected" }),
       ).toBeNull();
       fireEvent.doubleClick(shape("bar", "a"));
       expect(host.openTask).toHaveBeenCalledWith("a");
@@ -368,13 +405,13 @@ describe("who may change what", () => {
     expect(screen.getByRole("form", { name: "New task" })).toBeTruthy();
     expect(document.querySelector(".ksg-subbar")).not.toBeNull();
     expect(
-      screen.queryByRole("button", { name: "Delete selected" }),
+      screen.queryByRole("button", { name: "Archive selected" }),
     ).toBeNull();
     expect(document.querySelector(".ksg-grip")).not.toBeNull();
     select(shape("bar", "a"));
     expect(document.querySelectorAll("[data-hit=handle]")).toHaveLength(2);
     expect(
-      screen.getByRole("button", { name: "Delete selected" }),
+      screen.getByRole("button", { name: "Archive selected" }),
     ).toBeTruthy();
   });
 

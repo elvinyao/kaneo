@@ -1,8 +1,10 @@
 import { usePluginApi } from "@kaneo/plugin-sdk/web";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type {
+  ArchiveChange,
   ChangeEntry,
   ChangeReason,
+  MoveChange,
   ParentChange,
   TaskChange,
   TaskState,
@@ -10,6 +12,14 @@ import type {
   VersionMeta,
 } from "../shared/history.js";
 import { root } from "./use-gantt-data.js";
+
+// What one log entry holds; empty lists are left out.
+export type Changes = {
+  tasks?: TaskChange[];
+  parents?: ParentChange[];
+  archived?: ArchiveChange[];
+  moved?: MoveChange[];
+};
 
 const historyKey = (projectId: string) =>
   [...root, "history", projectId] as const;
@@ -24,15 +34,13 @@ export function useHistoryApi(projectId: string) {
   return {
     async logChange(
       reason: Exclude<ChangeReason, "dueDate" | "plan">,
-      tasks: TaskChange[],
-      parents: ParentChange[] = [],
+      changes: Changes,
     ) {
-      if (tasks.length === 0 && parents.length === 0) return;
-      await api.post(`${base}/history`, {
-        reason,
-        tasks,
-        ...(parents.length ? { parents } : {}),
-      });
+      const parts = Object.fromEntries(
+        Object.entries(changes).filter(([, list]) => list.length > 0),
+      );
+      if (Object.keys(parts).length === 0) return;
+      await api.post(`${base}/history`, { reason, tasks: [], ...parts });
       await refresh();
     },
     async saveDaily(

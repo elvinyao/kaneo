@@ -9,8 +9,11 @@ async function create(
   const form = gantt.page.getByRole("form", { name: "New task" });
   const name = form.getByLabel("Task name");
   await name.fill(fill.name);
-  if (fill.where)
-    await form.getByLabel("Put in").selectOption({ label: fill.where });
+  if (fill.where) {
+    await form.getByRole("button", { name: "Put in" }).click();
+    await form.getByLabel("Find a Sprint or task").fill(fill.where);
+    await form.getByRole("button", { name: fill.where, exact: true }).click();
+  }
   if (fill.days) await form.getByLabel("Working days").fill(`${fill.days}`);
   if (fill.assignee)
     await form.getByLabel("Assignee").selectOption({ label: fill.assignee });
@@ -97,7 +100,7 @@ test.describe("creating from the toolbar", () => {
     expect((await kaneo.plan(project)).membership[created.id]).toBeUndefined();
   });
 
-  test("deletes a selected parent on a second click while keeping its sub-task", async ({
+  test("archives a selected parent on a second click, keeps its sub-task, and undoes it", async ({
     kaneo,
     project,
     open,
@@ -114,12 +117,18 @@ test.describe("creating from the toolbar", () => {
       parent,
     });
     const gantt = await open("owner");
+    const status = await kaneo.status(parent);
     await gantt.select(gantt.box(parent));
-    await gantt.button("Delete selected").click();
-    await gantt.button("Delete, keep sub-tasks").click();
+    await gantt.button("Archive selected").click();
+    await gantt.button("Archive “Parent”, keep its 1 sub-tasks").click();
+    // Archived in Kaneo, not deleted: off the board, and back with one click.
     await expect
       .poll(async () => (await kaneo.tasks(project)).map((t) => t.id))
       .toEqual([kid]);
+    expect(await kaneo.status(parent)).toBe("archived");
     await expect(gantt.bar(kid)).toBeVisible();
+    await gantt.button("Undo").click();
+    await expect.poll(() => kaneo.status(parent)).toBe(status);
+    await expect(gantt.box(parent)).toBeVisible();
   });
 });

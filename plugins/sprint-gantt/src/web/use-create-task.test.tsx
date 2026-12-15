@@ -28,6 +28,12 @@ const created = (host: Host) => host.tasks().find((t) => t.id === "new-1");
 const plan = async (host: Host) =>
   (await host.server.call("viewer", "GET", `${P}/plan`)).body;
 
+// Picks a place in the searchable "Put in" list.
+function putIn(form: HTMLElement, text: string) {
+  fireEvent.click(within(form).getByRole("button", { name: "Put in" }));
+  fireEvent.click(within(form).getByRole("button", { name: text }));
+}
+
 type Fill = {
   name?: string;
   where?: string;
@@ -50,7 +56,7 @@ function createTask(fill: Fill = {}) {
     if (!option) throw new Error(`no ${text} in ${name}`);
     fireEvent.change(select, { target: { value: option.value } });
   };
-  choose("Put in", fill.where);
+  if (fill.where !== undefined) putIn(form, fill.where);
   choose("種別", fill.kind);
   choose("作業", fill.work);
   choose("Assignee", fill.assignee);
@@ -278,9 +284,7 @@ describe("creating a sub-task", () => {
     expect(host.kinds.get("new-1")).toBe("一時タスク");
 
     expect(within(form).getByLabelText("種別")).toBeTruthy();
-    const where = within(form).getByLabelText("Put in") as HTMLSelectElement;
-    const sub = [...where.options].find((o) => o.text === "Sub-task of parent");
-    fireEvent.change(where, { target: { value: sub?.value } });
+    putIn(form, "Sub-task of parent");
     expect(within(form).queryByLabelText("種別")).toBeNull();
   });
 });

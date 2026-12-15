@@ -1,8 +1,14 @@
 import type { TranslateFunction } from "@kaneo/plugin-sdk/web";
 import { useEffect, useRef, useState } from "react";
-import type { ParentChange, VersionMeta } from "../shared/history.js";
+import type {
+  ArchiveChange,
+  MoveChange,
+  ParentChange,
+  VersionMeta,
+} from "../shared/history.js";
 import type { RestoreTarget } from "./history-changes.js";
 import { HistoryEntry } from "./history-entry.js";
+import { groupEntries } from "./history-group.js";
 import { day, time } from "./history-format.js";
 import { useHistoryDay, useHistoryDays } from "./use-history-api.js";
 import { VersionForm } from "./version-form.js";
@@ -11,13 +17,17 @@ type Props = {
   projectId: string;
   versions: readonly VersionMeta[];
   canEdit: boolean;
+  present: (taskId: string) => boolean;
   titleOf: (taskId: string, saved: string) => string;
+  sprintName: (sprintId: string) => string;
   nameOf: (userId: string | null) => string;
   onView: (versionId: string) => void;
   // Null when the version on screen cannot be saved.
   onSaveVersion: ((name: string) => Promise<void>) | null;
   onRestoreChange: (target: RestoreTarget) => void;
   onRestoreParent: (change: ParentChange) => void;
+  onRestoreMove: (change: MoveChange) => void;
+  onUnarchive: (change: ArchiveChange) => void;
   onClose: () => void;
   t: TranslateFunction;
 };
@@ -93,18 +103,24 @@ export function HistoryDialog(props: Props) {
               ))}
           </div>
           <ul className="ksg-list">
-            {[...(entries.data ?? [])].reverse().map((entry) => (
-              <HistoryEntry
-                key={entry.id}
-                entry={entry}
-                canRestore={props.canEdit}
-                titleOf={props.titleOf}
-                nameOf={props.nameOf}
-                onRestore={props.onRestoreChange}
-                onRestoreParent={props.onRestoreParent}
-                t={t}
-              />
-            ))}
+            {groupEntries(entries.data ?? [])
+              .reverse()
+              .map((entry) => (
+                <HistoryEntry
+                  key={entry.id}
+                  entry={entry}
+                  canRestore={props.canEdit}
+                  present={props.present}
+                  titleOf={props.titleOf}
+                  nameOf={props.nameOf}
+                  sprintName={props.sprintName}
+                  onRestore={props.onRestoreChange}
+                  onRestoreParent={props.onRestoreParent}
+                  onRestoreMove={props.onRestoreMove}
+                  onUnarchive={props.onUnarchive}
+                  t={t}
+                />
+              ))}
           </ul>
         </section>
       </div>

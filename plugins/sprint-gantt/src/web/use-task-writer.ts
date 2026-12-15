@@ -26,7 +26,7 @@ export function useTaskWriter(projectId: string) {
     const saved = changes.filter((_, i) => results[i]?.status === "fulfilled");
     if (saved.length < changes.length) toast.error(t("error.save"));
     await history
-      .logChange(reason, saved)
+      .logChange(reason, { tasks: saved })
       .catch(() => toast.error(t("error.history")));
     return saved.length === changes.length;
   };

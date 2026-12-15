@@ -9,6 +9,9 @@ export const BAR_HEIGHT = 20;
 // any empty part of the box) moves the whole box.
 export const BOX_HEAD = 18;
 export const LANE_HEIGHT = 24;
+// The empty row at the bottom of a group for admins: a slim strip, so it
+// takes little room; a drop near it still lands there (rowAt).
+export const SPARE_HEIGHT = 10;
 const DIVIDER_HEIGHT = 12;
 const GROUP_GAP = 8;
 
@@ -63,7 +66,7 @@ export function layoutRows(
       const lanes = !item?.kids.length
         ? 0
         : item.lanes + (extras.laneOf === item.id ? 1 : 0);
-      const h = lanes ? boxHeight(lanes) + 6 : ROW_HEIGHT;
+      const h = lanes ? boxHeight(lanes) + 6 : item ? ROW_HEIGHT : SPARE_HEIGHT;
       if (item) {
         boxes.push(
           lanes
@@ -127,18 +130,38 @@ export type Layout = ReturnType<typeof layoutRows>;
 export const laneY = (box: Box, lane: number) =>
   box.y + BOX_HEAD + lane * LANE_HEIGHT + 2;
 
-// The Sprint and row under a point; null over a header or a folded Sprint.
+// The Sprint and row under a point. Between groups (a Sprint's header, the
+// gap or the divider) and past either end it is the nearest row, so a drop
+// always lands somewhere; null only when no row is open at all.
 export function rowAt(layout: Layout, y: number) {
+  let best: { frameId: string | null; row: number } | undefined;
+  let distance = Number.POSITIVE_INFINITY;
   for (const group of layout.groups) {
-    const index = group.bands.findIndex((b) => b.y <= y && y < b.y + b.h);
-    if (index >= 0) return { frameId: group.frame?.id ?? null, row: index };
+    for (const [row, band] of group.bands.entries()) {
+      const d =
+        y < band.y ? band.y - y : Math.max(0, y - (band.y + band.h - 1));
+      if (d < distance) {
+        distance = d;
+        best = { frameId: group.frame?.id ?? null, row };
+      }
+    }
   }
-  // Below everything: the last row of the last group.
-  const last = layout.groups.at(-1);
-  const band = last?.bands.at(-1);
-  return last && band && y >= band.y + band.h
-    ? { frameId: last.frame?.id ?? null, row: last.bands.length - 1 }
-    : null;
+  return best;
+}
+
+// The strip a task takes: its row, or its lane in its parent's box. The
+// dragged task's strip is lit in both columns, to show where it will land.
+export function stripOf(layout: Layout, id: string) {
+  for (const group of layout.groups) {
+    const band = group.bands.find((b) => b.item?.id === id);
+    if (band) return { y: band.y, h: band.h };
+  }
+  for (const box of layout.boxes) {
+    const kid = box.item.kids.find((k) => k.id === id);
+    if (kid && box.lanes > 0)
+      return { y: laneY(box, kid.lane) - 2, h: LANE_HEIGHT };
+  }
+  return null;
 }
 
 // The box whose lanes are under a point, if any.

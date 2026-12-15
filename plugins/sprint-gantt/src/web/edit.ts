@@ -52,6 +52,15 @@ export function locate(model: Model, target: Target): Located | null {
   return null;
 }
 
+// Where a task sits now, as a Place; null for a Sprint or an unknown id.
+export function placeOf(model: Model, id: string): Place | null {
+  const at = locate(model, { kind: "item", id });
+  if (!at || at.kind === "frame") return null;
+  return at.kind === "item"
+    ? { frameId: at.frame?.id ?? null, row: at.item.row }
+    : { parentId: at.item.id, lane: at.kid.lane };
+}
+
 const within = (inner: Span, outer: Span) =>
   outer.start <= inner.start && inner.end <= outer.end;
 
@@ -242,6 +251,48 @@ export function applyChange(
   if (!ok) return null;
   settle(next);
   return next;
+}
+
+// The change closest to `change` that keeps every rule, between where the
+// bar was (or its edge, when stretched) and where it was asked to go. A drag
+// past a limit then stops at the limit, not wherever the pointer last was in
+// bounds. Null when even the bar's own place breaks a rule there.
+export function nearestValid(
+  model: Model,
+  target: Target,
+  change: Change,
+  calendar: Calendar,
+): Model | null {
+  const at = locate(model, target);
+  if (!at) return null;
+  const bar =
+    at.kind === "frame" ? at.frame : at.kind === "item" ? at.item : at.kid;
+  const asked = change.mode === "move" ? change.start : change.day;
+  const origin = change.mode === "end" ? bar.end : bar.start;
+  const sign = Math.sign(asked - origin);
+  const attempt = (steps: number) =>
+    applyChange(
+      model,
+      target,
+      change.mode === "move"
+        ? { ...change, start: origin + sign * steps }
+        : { ...change, day: origin + sign * steps },
+      calendar,
+    );
+  // Binary search for the farthest step that still keeps the rules.
+  let best = attempt(0);
+  if (!best) return null;
+  let low = 0;
+  let high = Math.abs(asked - origin);
+  while (high - low > 1) {
+    const middle = Math.floor((low + high) / 2);
+    const tried = attempt(middle);
+    if (tried) {
+      low = middle;
+      best = tried;
+    } else high = middle;
+  }
+  return best;
 }
 
 // Ids of bars that sit outside their period box or Sprint frame.

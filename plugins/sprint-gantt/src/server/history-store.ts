@@ -22,7 +22,10 @@ const versionKey = (projectId: string, id: string) =>
 // two describe the same change and only the gantt's entry is kept.
 const SAME_CHANGE_MS = 2 * 60 * 1000;
 
-type NewEntry = Pick<ChangeEntry, "reason" | "tasks" | "parents" | "plan">;
+type NewEntry = Pick<
+  ChangeEntry,
+  "reason" | "tasks" | "parents" | "archived" | "moved" | "plan"
+>;
 
 export const tokyoDay = (now = Date.now()) => ymdFromDay(today(now));
 

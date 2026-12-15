@@ -3,15 +3,26 @@ import {
   useCurrentUser,
   useOpenTask,
   useT,
+  useToast,
 } from "@kaneo/plugin-sdk/web";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { dayFromYmd, partsOf, today, ymdFromDay } from "../shared/day.js";
-import type { ParentChange, Version } from "../shared/history.js";
+import type {
+  ArchiveChange,
+  ParentChange,
+  Version,
+} from "../shared/history.js";
 import { type Hide, makeCalendar } from "./calendar.js";
 import { personColor, workColor } from "./colors.js";
 import { ColorsDialog } from "./colors-dialog.js";
 import { CreateBar, type NewTask } from "./create-bar.js";
-import { locate, outOfBounds, overflowingBoxes } from "./edit.js";
+import {
+  locate,
+  outOfBounds,
+  overflowingBoxes,
+  placeOf,
+  type Target,
+} from "./edit.js";
 import { HistoryDialog } from "./history-dialog.js";
 import {
   describeChanges,
@@ -24,7 +35,7 @@ import {
 } from "./history-changes.js";
 import { JP_HOLIDAYS } from "./jp-holidays.js";
 import { layoutRows } from "./layout.js";
-import { LeftColumn } from "./left-column.js";
+import { LEFT_WIDTH, LeftColumn } from "./left-column.js";
 import {
   allBars,
   allItems,
@@ -41,9 +52,9 @@ import { statusGroupOf } from "./status-group.js";
 import { StatusGroupsDialog } from "./status-groups-dialog.js";
 import { type Kind, type Look, Timeline } from "./timeline.js";
 import { Toolbar } from "./toolbar.js";
+import { useArchiveTask } from "./use-archive-task.js";
 import { useColorApi } from "./use-color-api.js";
 import { useCreateTask } from "./use-create-task.js";
-import { useDeleteTask } from "./use-delete-task.js";
 import { useGanttData } from "./use-gantt-data.js";
 import { useHistoryApi, useVersion, useVersions } from "./use-history-api.js";
 import { useLocalSetting } from "./use-local-setting.js";
@@ -76,6 +87,7 @@ const same = (a: unknown, b: unknown) =>
 
 export function SprintGanttView({ workspaceId, projectId }: ProjectViewProps) {
   const t = useT();
+  const toast = useToast();
   const openTask = useOpenTask();
   const data = useGanttData(workspaceId, projectId);
   const planApi = usePlanApi(projectId);
@@ -83,7 +95,7 @@ export function SprintGanttView({ workspaceId, projectId }: ProjectViewProps) {
   const writeTasks = useTaskWriter(projectId);
   const writeParents = useParentWriter(projectId);
   const createTask = useCreateTask(projectId);
-  const deleteTask = useDeleteTask(projectId);
+  const archiver = useArchiveTask(projectId);
   const saveColors = useColorApi(workspaceId);
 
   const user = useCurrentUser();
@@ -99,9 +111,15 @@ export function SprintGanttView({ workspaceId, projectId }: ProjectViewProps) {
     setting("collapsed"),
     [],
   );
+  const [leftWidth, setLeftWidth] = useLocalSetting<number>(
+    setting("leftWidth"),
+    LEFT_WIDTH.initial,
+  );
   const [dialog, setDialog] = useState<Dialog>(null);
   const [pastId, setPastId] = useState<string | null>(null);
-  const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
+  const [confirmArchive, setConfirmArchive] = useState<string | null>(null);
+  // The task just archived, offered back until something else is selected.
+  const [archived, setArchived] = useState<ArchiveChange | null>(null);
   const canvas = useRef<HTMLDivElement>(null);
   const past = useVersion(projectId, pastId);
 
@@ -167,13 +185,23 @@ export function SprintGanttView({ workspaceId, projectId }: ProjectViewProps) {
   );
   const collapsed = useMemo(() => new Set(collapsedList), [collapsedList]);
 
-  const commit = async (before: Model, after: Model) => {
+  const commit = async (before: Model, after: Model, target: Target) => {
     const dated = describeChanges(before, after);
     const writes: Promise<boolean>[] = dated.length
       ? [writeTasks("drag", dated)]
       : [];
     const moved = describeParents(before, after);
     if (moved.length) writes.push(moveParents(moved));
+    // The task moved to another row, lane or Sprint, named in history so it
+    // can be put back; a parent change already says where it went.
+    const from = placeOf(before, target.id);
+    const to = placeOf(after, target.id);
+    if (from && to && !same(from, to) && !moved.some((m) => m.id === target.id))
+      void historyApi
+        .logChange("move", {
+          moved: [{ id: target.id, title: titleOf(target.id, ""), from, to }],
+        })
+        .catch(() => toast.error(t("error.history")));
     for (const frame of after.frames) {
       const old = before.frames.find((f) => f.id === frame.id);
       if (old && (old.start !== frame.start || old.end !== frame.end)) {
@@ -196,7 +224,7 @@ export function SprintGanttView({ workspaceId, projectId }: ProjectViewProps) {
     layoutOf: (m, laneOf) =>
       layoutRows(m, collapsed, { row: editable, laneOf }),
     onOpen: openTask,
-    onCommit: (before, after) => void commit(before, after),
+    onCommit: (before, after, target) => void commit(before, after, target),
   });
 
   const shown = edit.draft ?? model;
@@ -390,10 +418,35 @@ export function SprintGanttView({ workspaceId, projectId }: ProjectViewProps) {
     editable && live && edit.selectedId
       ? locate(live, { kind: "item", id: edit.selectedId })
       : null;
-  const selectedHasKids =
-    selected?.kind === "item" && selected.item.kids.length > 0;
+  const selectedBar =
+    selected?.kind === "item"
+      ? selected.item
+      : selected?.kind === "kid"
+        ? selected.kid
+        : null;
+  const selectedKids =
+    selected?.kind === "item" ? selected.item.kids.length : 0;
   const activeLive = editable && !data.isLoading ? live : null;
-  const confirmingDelete = confirmDelete === edit.selectedId;
+  const confirmingArchive = confirmArchive === edit.selectedId;
+  const archive = (id: string, title: string) => {
+    // Only a task on the gantt can be selected, so Kaneo has it.
+    const { status } = data.allTasks.find((x) => x.id === id) as {
+      status: string;
+    };
+    const change = { id, title, status };
+    void archiver.archive(change).then((ok) => {
+      setConfirmArchive(null);
+      if (!ok) return;
+      edit.clearSelection();
+      setArchived(change);
+    });
+  };
+  const unarchive = (change: ArchiveChange) =>
+    void archiver.unarchive(change).then((ok) => {
+      if (ok) setArchived(null);
+    });
+  // Whether a task is on the gantt now; archived or deleted ones are not.
+  const present = (id: string) => data.allTasks.some((x) => x.id === id);
 
   return (
     <section className="ksg-view">
@@ -450,6 +503,7 @@ export function SprintGanttView({ workspaceId, projectId }: ProjectViewProps) {
           workOptions={data.work.options}
           members={data.members}
           sprintId={running?.id ?? null}
+          selectedId={edit.selectedId}
           onCreate={(task) => create(activeLive, task)}
           t={t}
         />
@@ -476,29 +530,40 @@ export function SprintGanttView({ workspaceId, projectId }: ProjectViewProps) {
             </div>
           )}
           <span className="ksg-spacer" />
-          {selected && (
+          {archived && !selected && (
+            <span className="ksg-row ksg-archived">
+              <span className="ksg-muted ksg-truncate">
+                {t("archive.done", { name: archived.title })}
+              </span>
+              <button
+                type="button"
+                className="ksg-button"
+                onClick={() => unarchive(archived)}
+              >
+                {t("archive.undo")}
+              </button>
+            </span>
+          )}
+          {selectedBar && (
             <button
               type="button"
-              className={`ksg-button${confirmingDelete ? " ksg-button--danger" : ""}`}
+              className={`ksg-button${confirmingArchive ? " ksg-button--danger" : ""}`}
               onClick={() => {
-                const id = edit.selectedId as string;
-                if (!confirmingDelete) {
-                  setConfirmDelete(id);
+                if (!confirmingArchive) {
+                  setConfirmArchive(selectedBar.id);
                   return;
                 }
-                void deleteTask(id).then((ok) => {
-                  setConfirmDelete(null);
-                  if (ok) edit.clearSelection();
-                });
+                archive(selectedBar.id, selectedBar.title);
               }}
             >
-              {confirmingDelete
+              {confirmingArchive
                 ? t(
-                    selectedHasKids
-                      ? "delete.confirmWithKids"
-                      : "delete.confirm",
+                    selectedKids > 0
+                      ? "archive.confirmWithKids"
+                      : "archive.confirm",
+                    { name: selectedBar.title, count: selectedKids },
                   )
-                : t("delete.selected")}
+                : t("archive.selected")}
             </button>
           )}
         </div>
@@ -507,6 +572,9 @@ export function SprintGanttView({ workspaceId, projectId }: ProjectViewProps) {
         <div className="ksg-body">
           <LeftColumn
             layout={layout}
+            width={leftWidth}
+            onResize={setLeftWidth}
+            movingId={edit.movingId}
             workdays={look.workdays}
             collapsed={collapsed}
             onToggle={(id) => setCollapsed(toggled(collapsedList, id))}
@@ -536,6 +604,7 @@ export function SprintGanttView({ workspaceId, projectId }: ProjectViewProps) {
               flagged={flaggedShapes}
               hitId={edit.hitId}
               selectedId={edit.selectedId}
+              movingId={edit.movingId}
               editable={editable}
               label={t("view.title")}
               weekdays={t("weekdays").split(",")}
@@ -585,7 +654,9 @@ export function SprintGanttView({ workspaceId, projectId }: ProjectViewProps) {
           projectId={projectId}
           versions={versionList}
           canEdit={data.canAdmin}
+          present={present}
           titleOf={titleOf}
+          sprintName={(id) => sprintOf(id)?.name ?? "—"}
           nameOf={nameOf}
           onView={(id) => {
             setPastId(id);
@@ -594,6 +665,15 @@ export function SprintGanttView({ workspaceId, projectId }: ProjectViewProps) {
           onSaveVersion={data.canAdmin ? saveVersion : null}
           onRestoreChange={(target) => void restore([target])}
           onRestoreParent={restoreParent}
+          // The entry offers this only for a task on the gantt now.
+          onRestoreMove={(change) => {
+            const at = locate(live as Model, { kind: "item", id: change.id });
+            edit.moveTo(
+              { kind: at?.kind === "kid" ? "kid" : "item", id: change.id },
+              change.from,
+            );
+          }}
+          onUnarchive={unarchive}
           onClose={() => setDialog(null)}
           t={t}
         />
