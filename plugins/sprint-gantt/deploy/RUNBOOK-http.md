@@ -8,7 +8,7 @@
 - 第一个注册的人是实例管理员。之后只有拿到邀请链接的人能注册，注册后直接进入邀请他的工作区。
 - 工作区里打开 Sprint Gantt，项目有「種別」和「作業」字段，法定假日从 Google 日历更新到最新。
 
-下面的例子用版本 `0.3.0`、机器名 `kaneo-vm.example.local`、端口 `5173`，换成实际的值。
+下面的例子用版本 `0.3.1`、机器名 `kaneo-vm.example.local`、端口 `5173`，换成实际的值。
 
 ## 0. 先确认这种方式适合你
 
@@ -29,14 +29,14 @@
 
 ## 2. 取得部署文件
 
-从 [Release](https://github.com/elvinyao/kaneo/releases/tag/sprint-gantt-v0.3.0) 下载部署包并解开：
+从 [Release](https://github.com/elvinyao/kaneo/releases/tag/sprint-gantt-v0.3.1) 下载部署包并解开：
 
 ```bash
-curl -fLO https://github.com/elvinyao/kaneo/releases/download/sprint-gantt-v0.3.0/kaneo-sprint-gantt-deploy-0.3.0.tar.gz
+curl -fLO https://github.com/elvinyao/kaneo/releases/download/sprint-gantt-v0.3.1/kaneo-sprint-gantt-deploy-0.3.1.tar.gz
 ```
 
 ```bash
-tar xzf kaneo-sprint-gantt-deploy-0.3.0.tar.gz && cd kaneo-sprint-gantt-deploy
+tar xzf kaneo-sprint-gantt-deploy-0.3.1.tar.gz && cd kaneo-sprint-gantt-deploy
 ```
 
 里面有 `compose.yml`、`.env.example`、`README.md` 和 `RUNBOOK.md`，以下命令都在这个文件夹里执行。本文引用的 `README.md`、`RUNBOOK.md` 章节就是这两个文件。
@@ -57,7 +57,7 @@ openssl rand -hex 32
 
 ```bash
 # 用哪个 image
-KANEO_IMAGE=ghcr.io/elvinyao/kaneo-sprint-gantt:0.3.0
+KANEO_IMAGE=ghcr.io/elvinyao/kaneo-sprint-gantt:0.3.1
 # 对内网开放的端口
 KANEO_PORT=5173
 # 浏览器地址栏里的地址，必须完全一致（http、机器名、端口）
@@ -112,14 +112,14 @@ DISABLE_EMAIL_OTP_SIGN_IN=true
 docker compose pull && docker compose up -d --wait
 ```
 
-VM 访问不了 `ghcr.io` 时，从 Release 下载 image 文件 `kaneo-sprint-gantt-0.3.0-linux-amd64.tar.gz`，拷到 VM 上，导入并改成 `.env` 里的名字，再启动：
+VM 访问不了 `ghcr.io` 时，从 Release 下载 image 文件 `kaneo-sprint-gantt-0.3.1-linux-amd64.tar.gz`，拷到 VM 上，导入并改成 `.env` 里的名字，再启动：
 
 ```bash
-docker load -i kaneo-sprint-gantt-0.3.0-linux-amd64.tar.gz
+docker load -i kaneo-sprint-gantt-0.3.1-linux-amd64.tar.gz
 ```
 
 ```bash
-docker tag kaneo-sprint-gantt:ci ghcr.io/elvinyao/kaneo-sprint-gantt:0.3.0
+docker tag kaneo-sprint-gantt:ci ghcr.io/elvinyao/kaneo-sprint-gantt:0.3.1
 ```
 
 ```bash

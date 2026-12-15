@@ -10,7 +10,7 @@
 
 不用 HTTPS 和 SSO、在内网用 `http://机器名:端口` 访问并自己注册账号的方式，见 `RUNBOOK-http.md`。
 
-下面的例子用 `elvinyao/kaneo` 仓库、版本 `0.3.0`、地址 `https://kaneo.example.com`，换成实际的值。
+下面的例子用 `elvinyao/kaneo` 仓库、版本 `0.3.1`、地址 `https://kaneo.example.com`，换成实际的值。
 
 ## 0. 发布 image（维护者，每个版本一次）
 
@@ -18,17 +18,17 @@
 2. 打 tag 并推送，tag 必须和版本一致：
 
    ```bash
-   git tag sprint-gantt-v0.3.0
+   git tag sprint-gantt-v0.3.1
    ```
 
    ```bash
-   git push origin sprint-gantt-v0.3.0
+   git push origin sprint-gantt-v0.3.1
    ```
 
 3. 在 GitHub 的 Actions → Sprint gantt image 里等它变绿（约 20 分钟）：打 image，跑权限、浏览器和 OIDC 登录测试，通过后才发布。
 4. 发布后得到：
-   - image：`ghcr.io/elvinyao/kaneo-sprint-gantt:0.3.0`（和 `:latest`）
-   - Release 页面：image 文件、部署文件 `kaneo-sprint-gantt-deploy-0.3.0.tar.gz`、`SHA256SUMS`
+   - image：`ghcr.io/elvinyao/kaneo-sprint-gantt:0.3.1`（和 `:latest`）
+   - Release 页面：image 文件、部署文件 `kaneo-sprint-gantt-deploy-0.3.1.tar.gz`、`SHA256SUMS`
 
 ### image 能不能公开访问
 
@@ -45,11 +45,11 @@ GHCR 的 image 公开后**不能改回私有**。这个仓库是公开仓库的 
 - **服务器不能访问外网的 registry**：从 Release 下载 image 文件，拷到服务器后导入，并打上和 GHCR 相同的名字：
 
   ```bash
-  docker load -i kaneo-sprint-gantt-0.3.0-linux-amd64.tar.gz
+  docker load -i kaneo-sprint-gantt-0.3.1-linux-amd64.tar.gz
   ```
 
   ```bash
-  docker tag kaneo-sprint-gantt:ci ghcr.io/elvinyao/kaneo-sprint-gantt:0.3.0
+  docker tag kaneo-sprint-gantt:ci ghcr.io/elvinyao/kaneo-sprint-gantt:0.3.1
   ```
 
 ## 1. 准备服务器
@@ -62,11 +62,11 @@ GHCR 的 image 公开后**不能改回私有**。这个仓库是公开仓库的 
 ## 2. 取得部署文件
 
 ```bash
-curl -fLO https://github.com/elvinyao/kaneo/releases/download/sprint-gantt-v0.3.0/kaneo-sprint-gantt-deploy-0.3.0.tar.gz
+curl -fLO https://github.com/elvinyao/kaneo/releases/download/sprint-gantt-v0.3.1/kaneo-sprint-gantt-deploy-0.3.1.tar.gz
 ```
 
 ```bash
-tar xzf kaneo-sprint-gantt-deploy-0.3.0.tar.gz && cd kaneo-sprint-gantt-deploy
+tar xzf kaneo-sprint-gantt-deploy-0.3.1.tar.gz && cd kaneo-sprint-gantt-deploy
 ```
 
 里面有 `compose.yml`、`.env.example`、`README.md` 和本文件。以下命令都在这个文件夹里执行。
@@ -97,7 +97,7 @@ openssl rand -hex 32
 
 ```bash
 # 用哪个 image
-KANEO_IMAGE=ghcr.io/elvinyao/kaneo-sprint-gantt:0.3.0
+KANEO_IMAGE=ghcr.io/elvinyao/kaneo-sprint-gantt:0.3.1
 # 只让本机的反向代理访问
 KANEO_PORT=127.0.0.1:5173
 
@@ -240,7 +240,7 @@ docker compose exec -T postgres pg_restore -U kaneo -d kaneo --clean --if-exists
 升级到新版本：
 
 1. 先备份。
-2. `.env` 里把 `KANEO_IMAGE` 改成新版本，例如 `...:0.3.0`。
+2. `.env` 里把 `KANEO_IMAGE` 改成新版本，例如 `...:0.3.1`。
 3. 拉取并重启，Kaneo 启动时自动迁移数据库：
 
    ```bash
@@ -259,5 +259,7 @@ docker compose exec -T postgres pg_restore -U kaneo -d kaneo --clean --if-exists
 
 - 「删除选中」改成了「归档选中」：task 在 Kaneo 里归档（看板的归档列表里还能找到），不再永久删除，甘特上可以撤销。
 - 历史对话框里，同一个人一分钟内的连续修改合成一条显示。以前的记录不受影响。
+
+从 0.3.0 升级到 0.3.1 时，不需要另外操作。0.3.1 只增加了测试（录制使用说明视频的脚本、补齐覆盖率），甘特的功能和 0.3.0 一样。
 
 登录出问题时，见 `README.md` 4.6。

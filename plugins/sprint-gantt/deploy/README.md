@@ -62,11 +62,11 @@ bash plugins/sprint-gantt/deploy/test.sh
 步骤：先把 `package.json` 的 `version` 改成新版本并推送，然后：
 
 ```bash
-git tag sprint-gantt-v0.3.0
+git tag sprint-gantt-v0.3.1
 ```
 
 ```bash
-git push origin sprint-gantt-v0.3.0
+git push origin sprint-gantt-v0.3.1
 ```
 
 - 只打 linux/amd64 的 image。
