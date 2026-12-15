@@ -25,6 +25,7 @@ const task = (
 });
 
 const sub = (parent: string, kid: string) => ({
+  id: `${parent}:${kid}`,
   sourceTaskId: parent,
   targetTaskId: kid,
   relationType: "subtask",
@@ -75,7 +76,7 @@ describe("buildModel", () => {
     expect(allBars(m).map((b) => b.id)).toEqual(["theme", "kid", "adhoc"]);
   });
 
-  it("puts items and sub-tasks in their saved rows and lanes", () => {
+  it("gives each item its own row in saved order, and sub-tasks their lanes", () => {
     const m = buildModel({
       ...base,
       tasks: [
@@ -84,20 +85,24 @@ describe("buildModel", () => {
         task("c", "2026-12-02T00:00:00Z", "2026-12-03T00:00:00Z"),
         task("k1", "2026-12-01T00:00:00Z", "2026-12-02T00:00:00Z"),
         task("k2", "2026-12-04T00:00:00Z", "2026-12-05T00:00:00Z"),
+        // Made on the board: no saved row, so after the others.
+        task("d", "2026-11-01T00:00:00Z", "2026-11-02T00:00:00Z"),
       ],
       relations: [sub("a", "k1"), sub("a", "k2")],
       plan: {
         ...emptyPlan(),
-        rows: { a: 0, b: 0, c: 4 },
+        // a and b shared a row when rows could be shared; a starts first.
+        rows: { b: 0, a: 0, c: 4 },
         lanes: { k1: 1, k2: 1 },
       },
     });
     expect(m.loose.map((i) => [i.id, i.row])).toEqual([
       ["a", 0],
-      ["b", 0],
-      ["c", 1],
+      ["b", 1],
+      ["c", 2],
+      ["d", 3],
     ]);
-    expect(m.looseRows).toBe(2);
+    expect(m.looseRows).toBe(4);
     const a = need(m.loose[0]);
     expect(a.kids.map((k) => [k.id, k.lane])).toEqual([
       ["k1", 0],
@@ -106,7 +111,7 @@ describe("buildModel", () => {
     expect(a.lanes).toBe(1);
     expect(arrangementOf(m)).toEqual({
       membership: {},
-      rows: { a: 0, b: 0, c: 1 },
+      rows: { a: 0, b: 1, c: 2, d: 3 },
       lanes: { k1: 0, k2: 0 },
     });
   });
@@ -138,7 +143,12 @@ describe("buildModel edge cases", () => {
         task("u", null, null),
       ],
       relations: [
-        { sourceTaskId: "a", targetTaskId: "b", relationType: "related" },
+        {
+          id: "r",
+          sourceTaskId: "a",
+          targetTaskId: "b",
+          relationType: "related",
+        },
         sub("a", "u"),
       ],
       plan: emptyPlan(),

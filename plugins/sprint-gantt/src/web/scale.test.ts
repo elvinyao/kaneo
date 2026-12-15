@@ -139,4 +139,31 @@ describe("dayAt", () => {
     expect(scale.dayAt(-5)).toBe(d("2026-12-14"));
     expect(scale.dayAt(500)).toBe(d("2026-12-18"));
   });
+
+  it("shifts by shown columns so crossing a hidden weekend moves one working day", () => {
+    const twoWeeks = { from: d("2026-12-14"), to: d("2026-12-28") };
+    const scale = buildScale(
+      twoWeeks,
+      makeCalendar(new Map(), { ...show, weekends: true }),
+      true,
+      28,
+    );
+    // Grab Fri 12/18 (col 4) and drag 1 column right to Mon 12/21 (col 5).
+    expect(scale.shift(d("2026-12-17"), 4 * 28 + 10, 5 * 28 + 10)).toBe(
+      d("2026-12-18"),
+    );
+    // Zero-column drag keeps a hidden Saturday unchanged.
+    expect(scale.shift(d("2026-12-19"), 4 * 28 + 2, 4 * 28 + 20)).toBe(
+      d("2026-12-19"),
+    );
+    // Clamps to the axis ends, and returns the day when nothing is shown.
+    expect(scale.shift(d("2026-12-14"), 200, 0)).toBe(d("2026-12-14"));
+    const none = buildScale(
+      { from: d("2026-12-19"), to: d("2026-12-21") },
+      makeCalendar(new Map(), { ...show, weekends: true }),
+      true,
+      28,
+    );
+    expect(none.shift(d("2026-12-19"), 0, 100)).toBe(d("2026-12-19"));
+  });
 });

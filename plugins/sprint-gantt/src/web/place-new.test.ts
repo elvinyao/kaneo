@@ -21,10 +21,10 @@ const m = model(
 );
 
 describe("placeNew", () => {
-  it("starts today in a running Sprint, in the first row with room", () => {
+  it("starts today in a running Sprint, on a new row at its bottom", () => {
     expect(
       placeNew(m, { kind: "item", sprintId: "s" }, 2, today, calendar),
-    ).toEqual({ start: d("2026-12-15"), end: d("2026-12-16"), slot: 1 });
+    ).toEqual({ start: d("2026-12-15"), end: d("2026-12-16"), slot: 2 });
   });
 
   it("starts a later Sprint on its first day", () => {
@@ -33,10 +33,10 @@ describe("placeNew", () => {
     ).toEqual({ start: d("2027-01-04"), end: d("2027-01-06"), slot: 0 });
   });
 
-  it("puts a task with no Sprint below them, from today", () => {
+  it("puts a task with no Sprint on a new row below them, from today", () => {
     expect(
       placeNew(m, { kind: "item", sprintId: null }, 1, today, calendar),
-    ).toEqual({ start: today, end: today, slot: 0 });
+    ).toEqual({ start: today, end: today, slot: 1 });
   });
 
   it("puts a sub-task in the first free lane of its parent", () => {

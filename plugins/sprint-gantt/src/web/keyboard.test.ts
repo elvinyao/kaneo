@@ -71,8 +71,11 @@ describe("keyChanges", () => {
       keyChanges(m, t, key, false, calendar, none).map((c) =>
         c.mode === "move" ? c.place : null,
       );
-    expect(lanes(k1, "ArrowDown")).toEqual([{ lane: 1 }, { lane: 2 }]);
-    expect(lanes(k2, "ArrowUp")).toEqual([{ lane: 0 }]);
+    expect(lanes(k1, "ArrowDown")).toEqual([
+      { parentId: "p", lane: 1 },
+      { parentId: "p", lane: 2 },
+    ]);
+    expect(lanes(k2, "ArrowUp")).toEqual([{ parentId: "p", lane: 0 }]);
     expect(lanes(k1, "ArrowUp")).toEqual([]);
   });
 

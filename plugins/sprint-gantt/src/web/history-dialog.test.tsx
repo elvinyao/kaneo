@@ -192,6 +192,71 @@ describe("change log", () => {
       }),
     );
   });
+
+  it("shows parent moves and lets admins restore them without creating cycles", async () => {
+    const host = fakeHost({
+      role: "owner",
+      tasks: [
+        task("p", "2026-12-14", "2026-12-25"),
+        task("q", "2026-12-14", "2026-12-25"),
+        task("k", "2026-12-15", "2026-12-16"),
+        task("r", "2026-12-15", "2026-12-16"),
+        task("sub", "2026-12-15", "2026-12-16"),
+      ],
+      relations: [subtask("q", "k"), subtask("p", "sub")],
+    });
+    await host.server.call("owner", "POST", `${P}/history`, {
+      reason: "parent",
+      tasks: [],
+      parents: [
+        {
+          id: "k",
+          title: "k",
+          from: { id: "p", title: "p" },
+          to: { id: "q", title: "q" },
+        },
+        // Currently top level: restoring puts r back under p.
+        {
+          id: "r",
+          title: "r",
+          from: { id: "p", title: "p" },
+          to: null,
+        },
+        // Already at top level: clicking restore is a no-op.
+        {
+          id: "q",
+          title: "q",
+          from: null,
+          to: { id: "p", title: "p" },
+        },
+        // p has sub-task `sub`: cannot be put under q (would make 3 levels).
+        {
+          id: "p",
+          title: "p",
+          from: { id: "q", title: "q" },
+          to: null,
+        },
+      ],
+    });
+    await openGantt("p");
+    const dialog = await openHistory();
+    expect(await within(dialog).findByText("p → q")).toBeTruthy();
+    expect(within(dialog).getByText("(top level) → p")).toBeTruthy();
+    expect(within(dialog).getByText("q → (top level)")).toBeTruthy();
+    const buttons = within(dialog).getAllByRole("button", {
+      name: "Put back under the earlier parent",
+    });
+    fireEvent.click(buttons[2] as HTMLElement);
+    fireEvent.click(buttons[3] as HTMLElement);
+    expect(host.relations).toEqual([subtask("q", "k"), subtask("p", "sub")]);
+    fireEvent.click(buttons[0] as HTMLElement);
+    fireEvent.click(buttons[1] as HTMLElement);
+    await waitFor(() =>
+      expect(host.relations).toEqual(
+        expect.arrayContaining([subtask("p", "k"), subtask("p", "r")]),
+      ),
+    );
+  });
 });
 
 describe("entries Kaneo or older versions wrote", () => {
@@ -258,6 +323,7 @@ describe("looking at a past version", () => {
         kid: { title: "kid", start: "2026-12-21", end: "2026-12-22" },
         gone: { title: "Gone", start: "2026-12-01", end: "2026-12-02" },
       },
+      parents: { kid: "parent" },
     });
     // Since then: the Sprint was deleted and "a" moved.
     await host.server.call(
@@ -282,7 +348,9 @@ describe("looking at a past version", () => {
     const host = await pastVersion("member");
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(screen.getByText("…")).toBeTruthy();
-    expect(await screen.findByText("v1")).toBeTruthy();
+    await waitFor(() =>
+      expect(document.querySelector(".ksg-past")?.textContent).toBe("v1"),
+    );
     expect(await screen.findByText("Gone")).toBeTruthy();
     for (const name of [
       "Restore this version",
@@ -349,6 +417,38 @@ describe("looking at a past version", () => {
     expect(plan.sprints.map((s: { name: string }) => s.name)).toEqual(["S"]);
   });
 
+  it("shows and restores saved parent links when restoring a version", async () => {
+    const host = fakeHost({
+      role: "owner",
+      tasks: [
+        task("p", "2026-12-14", "2026-12-25"),
+        task("k", "2026-12-15", "2026-12-16"),
+      ],
+      relations: [],
+    });
+    await host.server.call("owner", "POST", `${P}/versions`, {
+      name: "nested",
+      tasks: {
+        p: { title: "p", start: "2026-12-14", end: "2026-12-25" },
+        k: { title: "k", start: "2026-12-15", end: "2026-12-16" },
+      },
+      parents: { k: "p" },
+    });
+    await openGantt("p");
+    expect(shape("bar", "k").dataset.container).toBe("");
+    const dialog = await openHistory();
+    fireEvent.click(
+      await within(dialog).findByRole("button", { name: /nested/ }),
+    );
+    await waitFor(() => expect(shape("bar", "k").dataset.container).toBe("p"));
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Restore this version" }),
+    );
+    await waitFor(() =>
+      expect(host.relations).toContainEqual(subtask("p", "k")),
+    );
+  });
+
   it("stays on the version when its plan cannot be restored", async () => {
     const host = await pastVersion("owner");
     host.fail(`POST ${P}/plan/restore`);
@@ -360,7 +460,42 @@ describe("looking at a past version", () => {
         "Could not save the change. Try again.",
       ),
     );
-    expect(screen.getByText("v1")).toBeTruthy();
+    expect(document.querySelector(".ksg-past")?.textContent).toBe("v1");
+  });
+
+  it("switches versions and saves a named one straight from the toolbar", async () => {
+    const host = fakeHost({ tasks: [task("a", "2026-12-14", "2026-12-18")] });
+    await openGantt("a");
+    await dailySaved(host);
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    const pop = screen.getByRole("dialog", { name: "Save" });
+    fireEvent.keyDown(pop, { key: "a" });
+    expect(screen.getByRole("dialog", { name: "Save" })).toBeTruthy();
+    fireEvent.keyDown(pop, { key: "Escape" });
+    expect(screen.queryByRole("dialog", { name: "Save" })).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    const open = screen.getByRole("dialog", { name: "Save" });
+    fireEvent.change(within(open).getByLabelText("Version name"), {
+      target: { value: "Quick snap" },
+    });
+    fireEvent.click(within(open).getByRole("button", { name: "Save" }));
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog", { name: "Save" })).toBeNull(),
+    );
+    const picker = screen.getByLabelText("Versions") as HTMLSelectElement;
+    await waitFor(() =>
+      expect([...picker.options].map((o) => o.text)).toContain("Quick snap"),
+    );
+    const snap = [...picker.options].find((o) => o.text === "Quick snap");
+    fireEvent.change(picker, { target: { value: snap?.value } });
+    await waitFor(() =>
+      expect(document.querySelector(".ksg-past")?.textContent).toBe(
+        "Quick snap",
+      ),
+    );
+    fireEvent.change(picker, { target: { value: "" } });
+    expect(document.querySelector(".ksg-past")).toBeNull();
   });
 });
 

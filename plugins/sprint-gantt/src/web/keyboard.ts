@@ -10,7 +10,8 @@ export const isKey = (key: string): key is Key =>
   key === "ArrowDown";
 
 // Every place an item can go, top to bottom: each row of each open Sprint,
-// plus a new row at its bottom, then the same below every Sprint.
+// plus a new row at its bottom, then the same below every Sprint. Going to a
+// row takes the place of the task there.
 function slots(model: Model, collapsed: ReadonlySet<string>) {
   const groups = [
     ...model.frames
@@ -62,7 +63,7 @@ export function keyChanges(
     return next.map((lane) => ({
       mode: "move",
       start: bar.start,
-      place: { lane },
+      place: { parentId: at.item.id, lane },
     }));
   }
   const all = slots(model, collapsed);

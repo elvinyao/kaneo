@@ -1,17 +1,15 @@
 import type { TranslateFunction } from "@kaneo/plugin-sdk/web";
 import { useEffect, useRef, useState } from "react";
+import type { ParentChange, VersionMeta } from "../shared/history.js";
 import type { RestoreTarget } from "./history-changes.js";
 import { HistoryEntry } from "./history-entry.js";
 import { day, time } from "./history-format.js";
-import {
-  useHistoryDay,
-  useHistoryDays,
-  useVersions,
-} from "./use-history-api.js";
+import { useHistoryDay, useHistoryDays } from "./use-history-api.js";
 import { VersionForm } from "./version-form.js";
 
 type Props = {
   projectId: string;
+  versions: readonly VersionMeta[];
   canEdit: boolean;
   titleOf: (taskId: string, saved: string) => string;
   nameOf: (userId: string | null) => string;
@@ -19,6 +17,7 @@ type Props = {
   // Null when the version on screen cannot be saved.
   onSaveVersion: ((name: string) => Promise<void>) | null;
   onRestoreChange: (target: RestoreTarget) => void;
+  onRestoreParent: (change: ParentChange) => void;
   onClose: () => void;
   t: TranslateFunction;
 };
@@ -26,7 +25,6 @@ type Props = {
 export function HistoryDialog(props: Props) {
   const { t } = props;
   const ref = useRef<HTMLDialogElement>(null);
-  const versions = useVersions(props.projectId, true);
   const days = useHistoryDays(props.projectId, true);
   const [picked, setPicked] = useState<string | null>(null);
   const shownDay = picked ?? days.data?.at(-1) ?? null;
@@ -52,7 +50,7 @@ export function HistoryDialog(props: Props) {
             <VersionForm onSave={props.onSaveVersion} t={t} />
           )}
           <ul className="ksg-list">
-            {[...(versions.data ?? [])].reverse().map((v) => (
+            {[...props.versions].reverse().map((v) => (
               <li key={v.id}>
                 <button
                   type="button"
@@ -103,6 +101,7 @@ export function HistoryDialog(props: Props) {
                 titleOf={props.titleOf}
                 nameOf={props.nameOf}
                 onRestore={props.onRestoreChange}
+                onRestoreParent={props.onRestoreParent}
                 t={t}
               />
             ))}

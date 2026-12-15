@@ -97,7 +97,7 @@ test.describe("history", () => {
     await expect(page.locator(".ksg-past")).toHaveText("Before the move");
     await expect(gantt.span(kid)).resolves.toBe("12/16–12/18");
     await expect(page.locator("[data-hit=handle]")).toHaveCount(0);
-    await expect(gantt.button("Task")).toHaveCount(0);
+    await expect(page.getByRole("form", { name: "New task" })).toHaveCount(0);
     // A row's restore puts back its tasks and their sub-tasks.
     await page
       .locator(".ksg-left-item", { hasText: "Parent" })
@@ -109,7 +109,7 @@ test.describe("history", () => {
 
     await gantt.button("Back to now").click();
     await expect(page.locator(".ksg-past")).toHaveCount(0);
-    await expect(gantt.button("Task")).toBeVisible();
+    await expect(page.getByRole("form", { name: "New task" })).toBeVisible();
   });
 
   test("an admin restores a whole version", async ({

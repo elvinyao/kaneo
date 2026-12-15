@@ -18,7 +18,7 @@ export type Bar = {
 // A sub-task, in a row (lane) of its parent's box.
 export type Kid = Bar & { lane: number };
 
-// A テーマ or 一時タスク, in a row of its Sprint (or below every Sprint).
+// A テーマ or 一時タスク, in its own row of its Sprint (or below every Sprint).
 export type Item = Bar & { row: number; kids: Kid[]; lanes: number };
 
 export type Frame = {
@@ -38,6 +38,7 @@ export type Model = {
 };
 
 export type Relation = {
+  id: string;
   sourceTaskId: string;
   targetTaskId: string;
   relationType: string;
@@ -67,27 +68,30 @@ function toBar(task: PluginTask, input: Input): Bar | null {
   };
 }
 
-const byRow = <T extends { start: number }>(
-  list: T[],
-  rowOf: (x: T) => number,
-) => list.sort((a, b) => rowOf(a) - rowOf(b) || a.start - b.start);
+// Saved rows first, in their order; tasks never placed (made on the board)
+// after them, by start. Rows saved when tasks could share one keep their
+// order, each now on its own row.
+const bySavedRow =
+  (saved: Readonly<Record<string, number>>) => (a: Item, b: Item) =>
+    (saved[a.id] ?? Number.MAX_SAFE_INTEGER) -
+      (saved[b.id] ?? Number.MAX_SAFE_INTEGER) || a.start - b.start;
 
-// Places items in rows and their sub-tasks in lanes, from the saved plan.
+// Puts every item on its own row and its sub-tasks in lanes, from the saved
+// plan. Returns how many rows the items take.
 export function placeItems(
   items: Item[],
   rows: Plan["rows"],
   lanes: Plan["lanes"],
 ) {
-  const at = arrange(items, rows);
-  for (const item of items) {
-    item.row = at.get(item.id) as number;
+  items.sort(bySavedRow(rows));
+  items.forEach((item, row) => {
+    item.row = row;
     const kidAt = arrange(item.kids, lanes);
     for (const kid of item.kids) kid.lane = kidAt.get(kid.id) as number;
-    byRow(item.kids, (k) => k.lane);
+    item.kids.sort((a, b) => a.lane - b.lane || a.start - b.start);
     item.lanes = Math.max(1, rowCount(kidAt.values()));
-  }
-  byRow(items, (i) => i.row);
-  return rowCount(at.values());
+  });
+  return items.length;
 }
 
 export function buildModel(input: Input): Model {
@@ -172,3 +176,11 @@ export const allItems = (model: Model) => [
 ];
 export const allBars = (model: Model): Bar[] =>
   allItems(model).flatMap((item) => [item, ...item.kids]);
+
+// Each sub-task's parent.
+export const parentsOf = (model: Model): Map<string, string> =>
+  new Map(
+    allItems(model).flatMap((item) =>
+      item.kids.map((kid): [string, string] => [kid.id, item.id]),
+    ),
+  );

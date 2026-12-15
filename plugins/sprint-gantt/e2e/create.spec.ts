@@ -6,16 +6,16 @@ async function create(
   gantt: Gantt,
   fill: { name: string; where?: string; days?: number; assignee?: string },
 ) {
-  await gantt.button("Task").click();
-  const dialog = gantt.page.getByRole("dialog", { name: "New task" });
-  await dialog.getByLabel("Task name").fill(fill.name);
+  const form = gantt.page.getByRole("form", { name: "New task" });
+  const name = form.getByLabel("Task name");
+  await name.fill(fill.name);
   if (fill.where)
-    await dialog.getByLabel("Put in").selectOption({ label: fill.where });
-  if (fill.days) await dialog.getByLabel("Working days").fill(`${fill.days}`);
+    await form.getByLabel("Put in").selectOption({ label: fill.where });
+  if (fill.days) await form.getByLabel("Working days").fill(`${fill.days}`);
   if (fill.assignee)
-    await dialog.getByLabel("Assignee").selectOption({ label: fill.assignee });
-  await dialog.getByRole("button", { name: "Create" }).click();
-  await expect(dialog).toHaveCount(0);
+    await form.getByLabel("Assignee").selectOption({ label: fill.assignee });
+  await form.getByRole("button", { name: "Add" }).click();
+  await expect(name).toHaveValue("");
 }
 
 test.describe("creating from the toolbar", () => {
@@ -82,7 +82,7 @@ test.describe("creating from the toolbar", () => {
     if (!created) throw new Error("no sub-task created");
     expect(await kaneo.dates(created.id)).toEqual({
       start: "2026-12-15",
-      end: "2026-12-15",
+      end: "2026-12-17",
     });
     expect((await kaneo.plan(project)).lanes[created.id]).toBe(1);
   });
@@ -95,5 +95,31 @@ test.describe("creating from the toolbar", () => {
     const [created] = await kaneo.tasks(project);
     if (!created) throw new Error("no task created");
     expect((await kaneo.plan(project)).membership[created.id]).toBeUndefined();
+  });
+
+  test("deletes a selected parent on a second click while keeping its sub-task", async ({
+    kaneo,
+    project,
+    open,
+  }) => {
+    const parent = await kaneo.task(project, {
+      title: "Parent",
+      start: "2026-12-14",
+      end: "2026-12-25",
+    });
+    const kid = await kaneo.task(project, {
+      title: "Kid",
+      start: "2026-12-15",
+      end: "2026-12-16",
+      parent,
+    });
+    const gantt = await open("owner");
+    await gantt.select(gantt.box(parent));
+    await gantt.button("Delete selected").click();
+    await gantt.button("Delete, keep sub-tasks").click();
+    await expect
+      .poll(async () => (await kaneo.tasks(project)).map((t) => t.id))
+      .toEqual([kid]);
+    await expect(gantt.bar(kid)).toBeVisible();
   });
 });

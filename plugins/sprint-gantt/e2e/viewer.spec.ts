@@ -27,6 +27,7 @@ test.describe("a viewer", () => {
     await expect(gantt.box(parent)).toBeVisible();
     const page = gantt.page;
     await expect(page.locator("[data-hit=handle]")).toHaveCount(0);
+    await expect(page.locator(".ksg-grip")).toHaveCount(0);
     await expect(gantt.button("Sprint")).toHaveCount(0);
     await expect(gantt.button("Status colours")).toHaveCount(0);
     // The Sprint's name is plain text: no dialog to open.

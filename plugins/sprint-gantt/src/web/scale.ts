@@ -37,6 +37,9 @@ export type Scale = {
   x(day: number): number;
   // The shown day under a point; the nearest one past either end.
   dayAt(x: number): number;
+  // `day` moved by the same number of shown columns as `fromX` to `toX`.
+  // Keeping zero-column moves verbatim preserves a start on a hidden day.
+  shift(day: number, fromX: number, toX: number): number;
   // Whether some days are left out (drawn as a dashed line).
   hides: boolean;
 };
@@ -56,6 +59,9 @@ export function buildScale(
     const index = days.findIndex((d) => d >= day);
     return index === -1 ? days.length : index;
   };
+  const clamp = (index: number) =>
+    Math.min(Math.max(index, 0), days.length - 1);
+  const colAt = (x: number) => clamp(Math.floor(x / pxPerDay));
   return {
     days,
     pxPerDay,
@@ -63,14 +69,16 @@ export function buildScale(
     x: (day) => indexOf(day) * pxPerDay,
     // With every day hidden (a holiday list covering the whole range), the
     // range's first day still gives a date.
-    dayAt: (x) =>
-      days[Math.min(Math.max(Math.floor(x / pxPerDay), 0), days.length - 1)] ??
-      range.from,
+    dayAt: (x) => days[colAt(x)] ?? range.from,
+    shift(day, fromX, toX) {
+      const by = colAt(toX) - colAt(fromX);
+      return by === 0 ? day : (days[clamp(indexOf(day) + by)] as number);
+    },
     hides: days.length < range.to - range.from,
   };
 }
 
-export type Tick = { x: number; width: number; label: string };
+export type Tick = { x: number; width: number; label: string; day: number };
 
 function group(
   scale: Scale,
@@ -82,7 +90,7 @@ function group(
   scale.days.forEach((day, i) => {
     const k = key(day);
     if (k !== previous) {
-      ticks.push({ x: i * scale.pxPerDay, width: 0, label: label(day) });
+      ticks.push({ x: i * scale.pxPerDay, width: 0, label: label(day), day });
       previous = k;
     }
   });

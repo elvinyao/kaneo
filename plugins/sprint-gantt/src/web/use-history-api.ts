@@ -3,6 +3,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type {
   ChangeEntry,
   ChangeReason,
+  ParentChange,
   TaskChange,
   TaskState,
   Version,
@@ -24,17 +25,29 @@ export function useHistoryApi(projectId: string) {
     async logChange(
       reason: Exclude<ChangeReason, "dueDate" | "plan">,
       tasks: TaskChange[],
+      parents: ParentChange[] = [],
     ) {
-      if (tasks.length === 0) return;
-      await api.post(`${base}/history`, { reason, tasks });
+      if (tasks.length === 0 && parents.length === 0) return;
+      await api.post(`${base}/history`, {
+        reason,
+        tasks,
+        ...(parents.length ? { parents } : {}),
+      });
       await refresh();
     },
-    async saveDaily(tasks: Record<string, TaskState>) {
-      await api.put(`${base}/versions/daily`, { tasks });
+    async saveDaily(
+      tasks: Record<string, TaskState>,
+      parents: Record<string, string>,
+    ) {
+      await api.put(`${base}/versions/daily`, { tasks, parents });
       await refresh();
     },
-    async saveNamed(name: string, tasks: Record<string, TaskState>) {
-      await api.post(`${base}/versions`, { name, tasks });
+    async saveNamed(
+      name: string,
+      tasks: Record<string, TaskState>,
+      parents: Record<string, string>,
+    ) {
+      await api.post(`${base}/versions`, { name, tasks, parents });
       await refresh();
     },
   };

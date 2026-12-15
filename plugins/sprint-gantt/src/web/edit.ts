@@ -12,9 +12,13 @@ import {
 
 export type Target = { kind: "frame" | "item" | "kid"; id: string };
 
-// Where a moved item or sub-task goes: a Sprint (null: below every Sprint)
-// and a row there, or a lane of its parent.
-export type Place = { frameId: string | null; row: number } | { lane: number };
+// Where a moved task goes: its own row in a Sprint (null: below every
+// Sprint), taking the place of the task there; or a lane of a parent's box.
+// Either may change what the task is: a sub-task taken out of its box becomes
+// a top-level task, and a task put in a box becomes that task's sub-task.
+export type Place =
+  | { frameId: string | null; row: number }
+  | { parentId: string; lane: number };
 
 export type Change =
   | { mode: "move"; start: number; place?: Place }
@@ -27,6 +31,8 @@ export type Located =
   | { kind: "item"; item: Item; frame: Frame | null }
   | { kind: "kid"; kid: Kid; item: Item };
 
+// A task is found by its id, whether it is a sub-task now or not: a drag
+// may have moved it in or out of a box.
 export function locate(model: Model, target: Target): Located | null {
   if (target.kind === "frame") {
     const frame = model.frames.find((f) => f.id === target.id);
@@ -38,10 +44,9 @@ export function locate(model: Model, target: Target): Located | null {
   ];
   for (const [frame, items] of groups) {
     for (const item of items) {
-      if (target.kind === "item" && item.id === target.id)
-        return { kind: "item", item, frame };
+      if (item.id === target.id) return { kind: "item", item, frame };
       const kid = item.kids.find((k) => k.id === target.id);
-      if (target.kind === "kid" && kid) return { kind: "kid", kid, item };
+      if (kid) return { kind: "kid", kid, item };
     }
   }
   return null;
@@ -83,9 +88,16 @@ function resize(
   else bar.end = Math.max(calendar.previousWork(day), bar.start);
 }
 
+// No other sub-task on the lane of this one.
+const laneFree = (kid: Kid, item: Item) =>
+  !item.kids.some(
+    (other) =>
+      other.id !== kid.id && other.lane === kid.lane && overlaps(other, kid),
+  );
+
 // Whether a bar keeps every rule: inside its box, its own sub-tasks inside it,
-// and no other bar on its row.
-function valid(model: Model, at: Located): boolean {
+// and, for a sub-task, no other one on its lane.
+function valid(at: Located): boolean {
   switch (at.kind) {
     case "frame":
       return (
@@ -94,46 +106,70 @@ function valid(model: Model, at: Located): boolean {
       );
     case "item": {
       const { item, frame } = at;
-      const row = itemsOf(model, frame).filter(
-        (other) => other.id !== item.id && other.row === item.row,
-      );
       return (
         (!frame || within(item, frame)) &&
-        item.kids.every((k) => within(k, item)) &&
-        !row.some((other) => overlaps(other, item))
+        item.kids.every((k) => within(k, item))
       );
     }
-    case "kid": {
-      const { kid, item } = at;
-      return (
-        within(kid, item) &&
-        !item.kids.some(
-          (other) =>
-            other.id !== kid.id &&
-            other.lane === kid.lane &&
-            overlaps(other, kid),
-        )
-      );
-    }
+    case "kid":
+      return within(at.kid, at.item) && laneFree(at.kid, at.item);
   }
 }
 
-// Puts an item in another Sprint or row, or a sub-task in another lane.
-function relocate(model: Model, at: Located, place: Place) {
-  if (at.kind === "kid" && "lane" in place) {
-    at.kid.lane = place.lane;
-  } else if (at.kind === "item" && "row" in place) {
+const take = <T>(list: T[], x: T) => list.splice(list.indexOf(x), 1);
+
+// Puts an item on a row of a group, before the item there; rows renumber.
+function insert(items: Item[], item: Item, row: number) {
+  items.sort((a, b) => a.row - b.row);
+  items.splice(Math.min(Math.max(row, 0), items.length), 0, item);
+  items.forEach((x, i) => {
+    x.row = i;
+  });
+}
+
+// Moves a task to a place, making it a sub-task or a top-level task as the
+// place asks. Returns where it is now, or null when it cannot go there.
+function relocate(
+  model: Model,
+  at: Exclude<Located, { kind: "frame" }>,
+  place: Place,
+): Exclude<Located, { kind: "frame" }> | null {
+  if ("row" in place) {
     const to = place.frameId
       ? model.frames.find((f) => f.id === place.frameId)
       : null;
-    if (to !== undefined && to !== at.frame) {
-      const from = itemsOf(model, at.frame);
-      from.splice(from.indexOf(at.item), 1);
-      itemsOf(model, to).push(at.item);
-      at.frame = to;
+    if (to === undefined) return null;
+    let item: Item;
+    if (at.kind === "kid") {
+      take(at.item.kids, at.kid);
+      const { lane: _, ...bar } = at.kid;
+      item = { ...bar, row: 0, kids: [], lanes: 1 };
+    } else {
+      item = at.item;
+      take(itemsOf(model, at.frame), item);
     }
-    at.item.row = place.row;
+    insert(itemsOf(model, to), item, place.row);
+    return { kind: "item", item, frame: to };
   }
+  const parent = allItems(model).find((i) => i.id === place.parentId);
+  // Only two task levels: a task with sub-tasks stays on top.
+  if (!parent || (at.kind === "item" && at.item.kids.length > 0)) return null;
+  let kid: Kid;
+  if (at.kind === "item") {
+    if (at.item === parent) return null;
+    take(itemsOf(model, at.frame), at.item);
+    const { row: _, kids: __, lanes: ___, ...bar } = at.item;
+    kid = { ...bar, lane: 0 };
+    parent.kids.push(kid);
+  } else {
+    kid = at.kid;
+    if (at.item !== parent) {
+      take(at.item.kids, kid);
+      parent.kids.push(kid);
+    }
+  }
+  kid.lane = place.lane;
+  return { kind: "kid", kid, item: parent };
 }
 
 // Closes up empty rows and lanes after a change, keeping everyone's place.
@@ -147,9 +183,16 @@ function settle(model: Model) {
   model.looseRows = placeItems(model.loose, rows, lanes);
 }
 
+const holder = (at: Located) =>
+  at.kind === "kid"
+    ? `k:${at.item.id}`
+    : at.kind === "item"
+      ? `i:${at.frame?.id ?? ""}`
+      : `f:${at.frame.id}`;
+
 // The model after one change, or null when the change breaks a rule. A bar
 // that already breaks its box (dates edited outside the gantt) may still be
-// moved anywhere, so it can be pulled back in.
+// moved within it, or into a box that holds it, so it can be pulled back in.
 export function applyChange(
   model: Model,
   target: Target,
@@ -157,18 +200,24 @@ export function applyChange(
   calendar: Calendar,
 ): Model | null {
   const next = structuredClone(model);
-  const at = locate(next, target);
+  let at = locate(next, target);
   if (!at) return null;
-  const strict = valid(next, at);
+  const strict = valid(at);
+  const fromHolder = holder(at);
   if (at.kind === "frame") {
     if (change.mode === "move") return null;
     if (change.mode === "start") at.frame.start = change.day;
     else at.frame.end = change.day;
   } else {
     const bar = at.kind === "item" ? at.item : at.kid;
-    if (change.mode === "move") {
-      const moved = moveBar(calendar, bar, change.start);
-      if (at.kind === "item") {
+    if (change.mode !== "move") {
+      resize(calendar, bar, change.mode, change.day);
+    } else {
+      // A move that keeps the start (up or down only) keeps every date, even
+      // a start on a day off.
+      const moved =
+        change.start === bar.start ? 0 : moveBar(calendar, bar, change.start);
+      if (at.kind === "item" && moved !== 0) {
         for (const kid of at.item.kids) {
           moveBar(
             calendar,
@@ -177,30 +226,22 @@ export function applyChange(
           );
         }
       }
-      if (change.place) relocate(next, at, change.place);
-    } else {
-      resize(calendar, bar, change.mode, change.day);
+      if (change.place) {
+        const placed = relocate(next, at, change.place);
+        if (!placed) return null;
+        at = placed;
+      }
     }
   }
-  const ok = strict
-    ? valid(next, at)
-    : at.kind === "frame" || noOverlap(next, at);
+  // A bar pulled back from outside its box still may not land on another,
+  // nor enter a different box whose dates do not hold it.
+  const ok =
+    strict || holder(at) !== fromHolder
+      ? valid(at)
+      : at.kind !== "kid" || laneFree(at.kid, at.item);
   if (!ok) return null;
   settle(next);
   return next;
-}
-
-// A bar pulled back from outside its box still may not land on another.
-function noOverlap(model: Model, at: Exclude<Located, { kind: "frame" }>) {
-  if (at.kind === "kid") {
-    return !at.item.kids.some(
-      (o) =>
-        o.id !== at.kid.id && o.lane === at.kid.lane && overlaps(o, at.kid),
-    );
-  }
-  return !itemsOf(model, at.frame).some(
-    (o) => o.id !== at.item.id && o.row === at.item.row && overlaps(o, at.item),
-  );
 }
 
 // Ids of bars that sit outside their period box or Sprint frame.

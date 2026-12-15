@@ -22,7 +22,7 @@ const versionKey = (projectId: string, id: string) =>
 // two describe the same change and only the gantt's entry is kept.
 const SAME_CHANGE_MS = 2 * 60 * 1000;
 
-type NewEntry = Pick<ChangeEntry, "reason" | "tasks" | "plan">;
+type NewEntry = Pick<ChangeEntry, "reason" | "tasks" | "parents" | "plan">;
 
 export const tokyoDay = (now = Date.now()) => ymdFromDay(today(now));
 
@@ -115,6 +115,7 @@ export function historyStore(
       input: {
         name: string | null;
         tasks: Record<string, TaskState>;
+        parents?: Record<string, string>;
         plan: Plan;
       },
     ): Promise<VersionMeta | null> {
@@ -139,6 +140,7 @@ export function historyStore(
         const version: Version = {
           ...meta,
           tasks: input.tasks,
+          ...(input.parents ? { parents: input.parents } : {}),
           plan: input.plan,
         };
         await storage.set(versionKey(projectId, id), version);

@@ -11,7 +11,7 @@
 .ksg-strong { font-weight: 600; }
 .ksg-truncate { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .ksg-spacer { flex: 1; }
-.ksg-grow { flex: 1; }
+.ksg-grow { flex: 1; min-width: 0; }
 .ksg-row { display: flex; align-items: center; gap: 0.5rem; min-width: 0; }
 
 /* Buttons and inputs */
@@ -26,6 +26,7 @@
 .ksg-toolbar button, .ksg-button, .ksg-chip { cursor: pointer; display: inline-flex; align-items: center; gap: 0.3rem; }
 .ksg-toolbar button:hover, .ksg-button:hover, .ksg-chip:hover { background: var(--accent); }
 .ksg-button:disabled { opacity: 0.5; cursor: default; }
+.ksg-button { flex: none; white-space: nowrap; }
 .ksg-button--primary { background: var(--primary); color: var(--primary-foreground); border-color: var(--primary); }
 .ksg-button--primary:hover { background: var(--primary); opacity: 0.9; }
 .ksg-button--danger { border-color: #ef4444; color: #ef4444; }
@@ -53,6 +54,23 @@
 .ksg-check { display: inline-flex; align-items: center; gap: 0.35rem; }
 .ksg-toolbar .ksg-alert { border-color: #ef4444; color: #ef4444; }
 .ksg-past { font-weight: 600; padding: 0.15rem 0.5rem; border-radius: 4px; background: color-mix(in srgb, #f59e0b 18%, transparent); }
+.ksg-version-select { max-width: 11rem; }
+.ksg-popover-wrap { position: relative; }
+.ksg-popover {
+  position: absolute; right: 0; top: calc(100% + 4px); z-index: 20;
+  width: 15rem; padding: 0.5rem; border: 1px solid var(--border);
+  border-radius: var(--radius); background: var(--background);
+  box-shadow: 0 6px 20px rgb(0 0 0 / 0.2);
+}
+.ksg-create-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; }
+.ksg-create-name { flex: 1 1 12rem; min-width: 8rem; }
+.ksg-create-days { display: inline-flex; align-items: center; gap: 0.25rem; }
+.ksg-create-days input { width: 3.75rem; }
+/* Reserve the delete button's height so selecting a bar never shifts the timeline. */
+.ksg-subbar { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 0.85rem; min-height: 1.625rem; }
+.ksg-subbar .ksg-button { font-size: 0.75rem; line-height: 1.25; padding: 0.15rem 0.5rem; }
+.ksg-legend { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 0.85rem; font-size: 0.75rem; color: var(--muted-foreground); }
+.ksg-legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 0.3rem; vertical-align: -1px; }
 
 /* Left column */
 .ksg-body { display: flex; border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; }
@@ -61,23 +79,47 @@
   display: flex; align-items: flex-end; gap: 0.5rem; padding: 0 0.5rem 0.35rem;
   border-bottom: 1px solid var(--border); color: var(--muted-foreground); font-size: 0.75rem;
 }
-.ksg-left-group, .ksg-left-item {
-  position: absolute; left: 0; right: 0;
+.ksg-left-group, .ksg-left-head, .ksg-left-kid {
   display: flex; align-items: center; gap: 0.5rem;
   padding: 0 0.5rem;
 }
+.ksg-left-group, .ksg-left-item, .ksg-left-kid { position: absolute; left: 0; right: 0; }
 .ksg-left-group { gap: 0.25rem; font-weight: 600; background: var(--muted); }
 .ksg-left-item { border-top: 1px solid var(--border); }
+.ksg-left-head { gap: 0.25rem; }
+.ksg-left-head > .ksg-grow { margin-left: 0.25rem; }
+/* Sub-tasks line up under their parent's name, past the grip and chevron. */
+.ksg-left-kid { padding-left: 2.9rem; font-size: 0.75rem; color: var(--muted-foreground); }
+.ksg-kid-list { display: flex; align-items: center; min-width: 0; overflow: hidden; }
+.ksg-kid-list > .ksg-muted { flex: none; }
+.ksg-kid-name { display: inline-flex; align-items: center; flex: 0 1 auto; min-width: 0; }
+.ksg-chevron-space { flex: 0 0 19px; }
+.ksg-grip { cursor: grab; touch-action: none; opacity: 0.35; padding: 0; }
+.ksg-left-item:hover .ksg-grip, .ksg-grip:focus-visible { opacity: 1; }
+.ksg-drop-line {
+  position: absolute; left: 0; right: 0; height: 2px; margin-top: -1px;
+  background: var(--primary); pointer-events: none;
+}
+.ksg-drop-into {
+  position: absolute; left: 0; right: 0; pointer-events: none;
+  outline: 2px solid var(--primary); outline-offset: -2px;
+  background: color-mix(in srgb, var(--primary) 10%, transparent);
+}
 .ksg-col-who { flex: 0 0 6.5rem; }
 .ksg-col-days { flex: 0 0 3rem; text-align: right; font-variant-numeric: tabular-nums; }
 .ksg-left-divider { position: absolute; left: 0; right: 0; border-bottom: 2px solid var(--border); }
 
 /* Timeline: scrolls sideways under a fixed left column. */
-.ksg-canvas { flex: 1; min-width: 0; overflow-x: auto; touch-action: pan-y; user-select: none; }
+.ksg-canvas { position: relative; flex: 1; min-width: 0; overflow-x: auto; touch-action: pan-y; user-select: none; }
+.ksg-top-ticks { position: absolute; top: 0; left: 0; height: 22px; pointer-events: none; z-index: 1; }
+/* clip (not hidden) so sticky binds to .ksg-canvas rather than this box. */
+.ksg-top-tick { position: absolute; top: 0; height: 22px; overflow: clip; white-space: nowrap; }
+.ksg-top-tick span { position: sticky; left: 0; display: inline-block; padding: 3px 4px 0; font-size: 11px; color: var(--foreground); }
 .ksg-timeline { display: block; }
 .ksg-timeline:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
 .ksg-tick { fill: var(--muted-foreground); font-size: 11px; }
-.ksg-tick--top { fill: var(--foreground); }
+.ksg-tick--day { font-size: 10px; }
+.ksg-tick--off { fill: #ef4444; }
 .ksg-grid { stroke: var(--border); }
 .ksg-axis { stroke: var(--muted-foreground); }
 /* Mixed from the text colour so off days show in light and dark themes. */

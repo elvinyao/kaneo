@@ -14,7 +14,8 @@ export type NewPlace = {
 };
 
 // Where a task made from the toolbar goes: from the later of today and the
-// start of its Sprint (or parent), into the first row with room for it.
+// start of its Sprint (or parent). Top-level tasks take a new row at the
+// bottom; sub-tasks take the first lane with room.
 export function placeNew(
   model: Model,
   where: NewWhere,
@@ -48,10 +49,10 @@ export function placeNew(
     );
   }
   const frame = model.frames.find((f) => f.id === where.sprintId);
-  const items = frame ? frame.items : model.loose;
-  return fit(
-    frame ? Math.max(frame.start, today) : today,
-    items.map((i) => ({ row: i.row, span: i })),
-    frame ? frame.rows : model.looseRows,
-  );
+  const start = calendar.nextWork(frame ? Math.max(frame.start, today) : today);
+  return {
+    start,
+    end: calendar.endOf(start, workdays),
+    slot: frame ? frame.rows : model.looseRows,
+  };
 }

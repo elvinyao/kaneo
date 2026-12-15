@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
-import { laneAt, laneY, layoutRows, rowAt } from "./layout.js";
+import { boxAt, laneAt, laneY, layoutRows, rowAt } from "./layout.js";
 import { frame, item, kid, model } from "./test-model.js";
 
 // Sprint s: row 0 holds t, a box with two lanes. Below it: x, a plain bar.
@@ -19,9 +19,7 @@ describe("layoutRows", () => {
     const [s, loose] = l.groups;
     expect([s?.headY, s?.top, s?.bottom]).toEqual([44, 44, 148]);
     // A box of two lanes: 18 + 2 × 24 + 4, in a row 6px taller.
-    expect(s?.bands).toEqual([
-      { y: 72, h: 76, items: [m.frames[0]?.items[0]] },
-    ]);
+    expect(s?.bands).toEqual([{ y: 72, h: 76, item: m.frames[0]?.items[0] }]);
     expect(l.boxes.map((b) => [b.item.id, b.y, b.h, b.lanes])).toEqual([
       ["t", 75, 70, 2],
       ["x", 174, 20, 0],
@@ -46,7 +44,7 @@ describe("layoutRows", () => {
       laneOf: "t",
     });
     expect(l.groups.map((g) => g.bands.length)).toEqual([2, 1]);
-    expect(l.groups[1]?.bands[0]?.items).toEqual([]);
+    expect(l.groups[1]?.bands[0]?.item).toBeNull();
     expect(l.boxes[0]?.lanes).toBe(3);
   });
 
@@ -81,5 +79,14 @@ describe("rowAt and laneAt", () => {
     expect(laneAt(box, box.y)).toBe(0);
     expect(laneAt(box, box.y + 500)).toBe(1);
     expect(laneAt({ ...box, lanes: 0 }, box.y + 500)).toBe(0);
+  });
+
+  it("finds the box whose lanes are under a point, not its head", () => {
+    expect(boxAt(l, 75 + 18 + 1)?.item.id).toBe("t");
+    expect(boxAt(l, 75 + 69)?.item.id).toBe("t");
+    expect(boxAt(l, 75 + 10)).toBeNull();
+    expect(boxAt(l, 75 + 70)).toBeNull();
+    // x is a plain bar: no lanes to drop into.
+    expect(boxAt(l, 180)).toBeNull();
   });
 });

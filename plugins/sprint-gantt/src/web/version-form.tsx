@@ -19,7 +19,7 @@ export function VersionForm({ onSave, t }: Props) {
   return (
     <form onSubmit={(e) => void save(e)} className="ksg-row">
       <input
-        className="ksg-input"
+        className="ksg-input ksg-grow"
         placeholder={t("history.versionName")}
         aria-label={t("history.versionName")}
         value={name}

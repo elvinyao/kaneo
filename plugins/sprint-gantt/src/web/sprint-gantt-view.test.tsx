@@ -17,23 +17,30 @@ setupGanttTests();
 const P = `/projects/${PROJECT}`;
 
 const leftRows = () =>
-  [...document.querySelectorAll(".ksg-left-item")].map((row) =>
-    [...row.children].map((cell) => cell.textContent),
-  );
+  [...document.querySelectorAll(".ksg-left-head")].map((row) => [
+    row.querySelector(".ksg-grow")?.textContent,
+    row.querySelector(".ksg-col-who")?.textContent,
+    row.querySelector(".ksg-col-days")?.textContent,
+  ]);
 
 describe("gantt rows", () => {
-  it("stacks Sprints by date, lets tasks share a row, and lists them on the left", async () => {
+  it("stacks Sprints by date, keeps each top-level task on its own row, and expands lanes", async () => {
     const host = fakeHost({
       role: "owner",
       tasks: [
         task("theme", "2026-12-14", "2027-01-08", { assigneeName: "Sato" }),
         task("kid", "2026-12-15", "2026-12-16"),
+        task("kid2", "2026-12-18", "2026-12-18", { assigneeName: "Ito" }),
         task("adhoc", "2027-01-11", "2027-01-12"),
         task("fix", "2027-01-12", "2027-01-12"),
         task("one", "2026-12-14", "2026-12-15"),
         task("two", "2026-12-17", "2026-12-18", { assigneeName: "Abe" }),
       ],
-      relations: [subtask("theme", "kid"), subtask("adhoc", "fix")],
+      relations: [
+        subtask("theme", "kid"),
+        subtask("theme", "kid2"),
+        subtask("adhoc", "fix"),
+      ],
       kinds: { theme: "テーマ", adhoc: "一時タスク" },
     });
     await addSprint(host, "Later", "2027-01-11", "2027-02-05", ["adhoc"]);
@@ -44,13 +51,35 @@ describe("gantt rows", () => {
       (g) => g.textContent,
     );
     expect(names).toEqual(["Now", "Later"]);
-    // Name, assignee and working days; one and two do not overlap.
+    // One row per top-level task, even when one and two do not overlap.
     expect(leftRows()).toEqual([
       ["theme", "Sato", "19"],
       // 1/11 is 成人の日.
       ["adhoc", "—", "1"],
-      ["one／two", "—／Abe", "2／2"],
+      ["one", "—", "2"],
+      ["two", "Abe", "2"],
     ]);
+    // Sub-tasks are expanded in the left column by default and can be folded.
+    expect(shape("bar", "kid").dataset.container).toBe("theme");
+    expect(
+      [...document.querySelectorAll(".ksg-left-kid")].map((row) =>
+        [...row.children].map((cell) => cell.textContent),
+      ),
+    ).toEqual([
+      ["kid／kid2", "—／Ito", "2／1"],
+      ["fix", "—", "1"],
+    ]);
+    expect(screen.getByRole("button", { name: "Move kid" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Move kid2" })).toBeTruthy();
+    fireEvent.click(
+      screen.getByRole("button", { name: "theme", expanded: true }),
+    );
+    expect(document.querySelectorAll(".ksg-left-kid")).toHaveLength(1);
+    fireEvent.click(
+      screen.getByRole("button", { name: "theme", expanded: false }),
+    );
+    expect(document.querySelectorAll(".ksg-left-kid")).toHaveLength(2);
+
     expect(document.querySelector(".ksg-left-divider")).not.toBeNull();
     expect(shape("box", "theme").getAttribute("class")).toContain(
       "ksg-box--theme",
@@ -58,9 +87,7 @@ describe("gantt rows", () => {
     expect(shape("box", "adhoc").getAttribute("class")).toContain(
       "ksg-box--adhoc",
     );
-    expect(shape("bar", "kid").dataset.container).toBe("theme");
-    // Editors get an empty row at the bottom of each group to drop into.
-    expect(document.querySelectorAll(".ksg-left-item")).toHaveLength(3);
+    expect(document.querySelectorAll(".ksg-left-item")).toHaveLength(4);
   });
 
   it("colours bars by 作業, draws the assignee's line and marks state", async () => {
@@ -98,6 +125,12 @@ describe("gantt rows", () => {
     expect(group("doing")?.querySelector(".ksg-bar-days")?.textContent).toBe(
       "26d",
     );
+    expect(document.querySelector(".ksg-legend")?.textContent).toContain(
+      "調査",
+    );
+    expect(document.querySelector(".ksg-legend")?.textContent).toContain(
+      "準備",
+    );
   });
 
   it("hatches canceled tasks and heads a box with its owner and days", async () => {
@@ -133,7 +166,9 @@ describe("gantt rows", () => {
     });
     await addSprint(host, "S", "2026-12-14", "2026-12-31", ["parent"]);
     const view = await openGantt("S");
-    expect(screen.getByRole("button", { name: "parent" })).toBeTruthy();
+    expect(
+      screen.getByRole("button", { name: "parent", expanded: true }),
+    ).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "S", expanded: true }));
     expect(screen.queryAllByRole("button", { name: "parent" })).toEqual([]);
     expect(
@@ -148,7 +183,9 @@ describe("gantt rows", () => {
     await openGantt("S");
     expect(screen.queryAllByRole("button", { name: "parent" })).toEqual([]);
     fireEvent.click(screen.getByRole("button", { name: "S", expanded: false }));
-    expect(screen.getByRole("button", { name: "parent" })).toBeTruthy();
+    expect(
+      screen.getByRole("button", { name: "parent", expanded: true }),
+    ).toBeTruthy();
   });
 
   it("says so when the gantt cannot load", async () => {
@@ -269,6 +306,16 @@ describe("scales and settings", () => {
     fakeHost({ tasks: [task("a", "2026-12-14", "2026-12-18")] });
     await openGantt("a");
     fireEvent.click(screen.getByRole("button", { name: "Day" }));
+    expect(document.querySelector(".ksg-top-tick")?.textContent).toContain(
+      "2026/",
+    );
+    expect(document.querySelector(".ksg-tick--day")?.textContent).toContain(
+      "Mo",
+    );
+    expect(document.querySelector(".ksg-tick--off")).toBeNull();
+    fireEvent.click(screen.getByRole("checkbox", { name: "Hide weekends" }));
+    expect(document.querySelector(".ksg-tick--off")).not.toBeNull();
+    fireEvent.click(screen.getByRole("checkbox", { name: "Hide weekends" }));
     const line = document.querySelector(".ksg-today");
     const gap = [...document.querySelectorAll(".ksg-gap")].map((g) =>
       g.getAttribute("x1"),
@@ -286,9 +333,14 @@ describe("who may change what", () => {
       });
       await addSprint(host, "S", "2026-12-14", "2026-12-31", ["a"]);
       await openGantt("a");
-      for (const name of [/Task/, /Sprint/, "Status colours"])
+      for (const name of ["Save", "Sprint", "Status colours"])
         expect(screen.queryByRole("button", { name })).toBeNull();
+      expect(screen.queryByRole("form", { name: "New task" })).toBeNull();
       expect(document.querySelector("[data-hit=handle]")).toBeNull();
+      expect(
+        screen.queryByRole("button", { name: "Delete selected" }),
+      ).toBeNull();
+      expect(document.querySelector(".ksg-grip")).toBeNull();
       expect(screen.getByText("S").tagName).toBe("SPAN");
       // Only the empty rows editors drop into are missing.
       expect(document.querySelectorAll(".ksg-left-item")).toHaveLength(1);
@@ -298,6 +350,9 @@ describe("who may change what", () => {
         "ksg-selected",
       );
       expect(document.querySelector("[data-hit=handle]")).toBeNull();
+      expect(
+        screen.queryByRole("button", { name: "Delete selected" }),
+      ).toBeNull();
       fireEvent.doubleClick(shape("bar", "a"));
       expect(host.openTask).toHaveBeenCalledWith("a");
       fireEvent.click(screen.getByRole("button", { name: "a" }));
@@ -308,10 +363,19 @@ describe("who may change what", () => {
   it("gives admins the editing controls", async () => {
     fakeHost({ role: "owner", tasks: [task("a", "2026-12-14", "2026-12-18")] });
     await openGantt("a");
-    for (const name of ["Task", "Sprint", "Status colours", "Colours"])
+    for (const name of ["Save", "Sprint", "Status colours", "Colours"])
       expect(screen.getByRole("button", { name })).toBeTruthy();
+    expect(screen.getByRole("form", { name: "New task" })).toBeTruthy();
+    expect(document.querySelector(".ksg-subbar")).not.toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "Delete selected" }),
+    ).toBeNull();
+    expect(document.querySelector(".ksg-grip")).not.toBeNull();
     select(shape("bar", "a"));
     expect(document.querySelectorAll("[data-hit=handle]")).toHaveLength(2);
+    expect(
+      screen.getByRole("button", { name: "Delete selected" }),
+    ).toBeTruthy();
   });
 
   it("saves one daily snapshot when an editor opens the gantt", async () => {

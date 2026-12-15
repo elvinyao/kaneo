@@ -67,6 +67,7 @@ export function registerHistoryRoutes(kaneo: Kaneo) {
     const meta = await history(c).saveVersion(project(c), {
       name: null,
       tasks: input.tasks,
+      parents: input.parents,
       plan,
     });
     return c.json({ created: meta !== null });
@@ -81,6 +82,7 @@ export function registerHistoryRoutes(kaneo: Kaneo) {
     const meta = await history(c).saveVersion(project(c), {
       name: input.name,
       tasks: input.tasks,
+      parents: input.parents,
       plan,
     });
     return c.json(meta, 201);

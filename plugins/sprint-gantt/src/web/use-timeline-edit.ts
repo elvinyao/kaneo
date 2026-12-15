@@ -12,10 +12,11 @@ import {
   type Change,
   type Located,
   locate,
+  type Place,
   type Target,
 } from "./edit.js";
 import { isKey, keyChanges } from "./keyboard.js";
-import { type Box, type Layout, laneAt, rowAt } from "./layout.js";
+import { boxAt, type Layout, laneAt, rowAt } from "./layout.js";
 import type { Model } from "./model.js";
 import type { Scale } from "./scale.js";
 
@@ -30,9 +31,11 @@ type Press = {
   container: string;
   x0: number;
   y0: number;
-  day0: number;
+  localX0: number;
   base: Model;
-  // The layout the drag started on, with the empty lane to drop into.
+  // The box that gets an empty lane to drop into, once the drag starts.
+  lane: string | null;
+  // The layout the drag started on, with that empty lane.
   layout: Layout;
   draft: Model;
   moved: boolean;
@@ -63,6 +66,30 @@ function containerOf(model: Model, target: Target) {
   const { frame } = at as Extract<Located, { kind: "item" }>;
   return frame ? frame.id : target.id;
 }
+
+type TaskAt = Exclude<Located, { kind: "frame" }>;
+
+// Where a dragged task would go at height y: a lane of the box under the
+// pointer (a task with sub-tasks never goes in a box), else a row. Over a
+// Sprint's header or a folded Sprint it stays where it is.
+function placeAt(layout: Layout, y: number, at: TaskAt): Place | undefined {
+  const box = boxAt(layout, y);
+  const fits =
+    box &&
+    (at.kind === "kid" ||
+      (box.item.id !== at.item.id && at.item.kids.length === 0));
+  if (fits) return { parentId: box.item.id, lane: laneAt(box, y) };
+  return rowAt(layout, y) ?? undefined;
+}
+
+// What to highlight when a move is held back: the box or Sprint it was
+// going into (null for below every Sprint), else what holds it now.
+const holderOf = (change: Change, fallback: string) =>
+  change.mode === "move" && change.place
+    ? "parentId" in change.place
+      ? change.place.parentId
+      : change.place.frameId
+    : fallback;
 
 // Click or press selects; dragging moves, stretches or re-rows the task;
 // double-click or Enter opens it; arrow keys edit the selected task.
@@ -126,7 +153,8 @@ export function useTimelineEdit(o: Options) {
       hit === "handle" ? (mode as "start" | "end") : ("move" as const);
     // Only a Sprint's handles are hit, never its body.
     const container = pressMode === "move" ? containerOf(model, target) : id;
-    // A sub-task gets a spare lane in its parent while it moves.
+    // A sub-task gets a spare lane in its parent while it moves. It shows
+    // only once the pointer moves: a click must not resize the box.
     const lane =
       pressMode === "move" && target.kind === "kid" ? container : null;
     press.current = {
@@ -135,13 +163,13 @@ export function useTimelineEdit(o: Options) {
       container,
       x0: e.clientX,
       y0: e.clientY,
-      day0: o.scale.dayAt(local(e, e.currentTarget).x),
+      localX0: local(e, e.currentTarget).x,
       base: model,
+      lane,
       layout: o.layoutOf(model, lane),
       draft: model,
       moved: false,
     };
-    setLaneOf(lane);
     e.currentTarget.setPointerCapture(e.pointerId);
   };
 
@@ -155,23 +183,13 @@ export function useTimelineEdit(o: Options) {
         day: o.scale.dayAt(p.mode === "start" ? x + half : x - half),
       };
     }
-    const at = find(p.base, p.target);
-    const delta = o.scale.dayAt(x) - p.day0;
-    if (at.kind === "kid") {
-      // Every parent with sub-tasks is drawn as a box.
-      const box = p.layout.boxes.find((b) => b.item.id === at.item.id) as Box;
-      return {
-        mode: "move",
-        start: at.kid.start + delta,
-        place: { lane: laneAt(box, y) },
-      };
-    }
     // Sprints are never moved, only stretched, so this is a task.
-    const { item } = at as Extract<Located, { kind: "item" }>;
+    const at = find(p.base, p.target) as TaskAt;
+    const bar = at.kind === "kid" ? at.kid : at.item;
     return {
       mode: "move",
-      start: item.start + delta,
-      place: rowAt(p.layout, y) ?? undefined,
+      start: o.scale.shift(bar.start, p.localX0, x),
+      place: placeAt(p.layout, y, at),
     };
   };
 
@@ -183,11 +201,13 @@ export function useTimelineEdit(o: Options) {
       Math.abs(e.clientY - p.y0) < CLICK_SLOP;
     if (!p.moved && still) return;
     p.moved = true;
+    setLaneOf(p.lane);
     const { x, y } = local(e, e.currentTarget);
-    const next = applyChange(p.base, p.target, changeFor(p, x, y), o.calendar);
+    const change = changeFor(p, x, y);
+    const next = applyChange(p.base, p.target, change, o.calendar);
     // Held back: stay at the last good place and show what holds it.
     if (!next) {
-      setHitId(p.container);
+      setHitId(holderOf(change, p.container));
       return;
     }
     p.draft = next;
@@ -242,6 +262,24 @@ export function useTimelineEdit(o: Options) {
     }
   };
 
+  // A move from the left column: the task keeps its dates.
+  const moveTo = (target: Target, place: Place) => {
+    const model = current() as Model;
+    const at = find(model, target) as TaskAt;
+    const change: Change = {
+      mode: "move",
+      start: (at.kind === "kid" ? at.kid : at.item).start,
+      place,
+    };
+    const next = applyChange(model, target, change, o.calendar);
+    if (!next) {
+      setHitId(holderOf(change, containerOf(model, target)));
+      return;
+    }
+    setHitId(null);
+    if (!same(model, next)) commit(model, next);
+  };
+
   const onDoubleClick = () => {
     if (pressed.current) o.onOpen(pressed.current);
   };
@@ -249,7 +287,9 @@ export function useTimelineEdit(o: Options) {
   return {
     draft: drawn,
     laneOf,
+    moveTo,
     selectedId: selected?.id ?? null,
+    clearSelection: () => setSelected(null),
     hitId,
     // After the writes: a saved edit stays until Kaneo's data catches up;
     // a failed one goes, showing what Kaneo has.

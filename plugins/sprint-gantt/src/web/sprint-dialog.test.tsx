@@ -33,7 +33,9 @@ describe("Sprint dialog", () => {
     expect((await plan(host)).sprints).toMatchObject([
       { name: "S1", start: "2026-12-14", end: "2027-01-10" },
     ]);
-    expect(screen.getByText("S1")).toBeTruthy();
+    expect(
+      screen.getAllByRole("button", { name: "S1" }).length,
+    ).toBeGreaterThan(0);
   });
 
   it("will not save a Sprint that ends before it starts", async () => {
@@ -55,7 +57,9 @@ describe("Sprint dialog", () => {
     const host = fakeHost({ tasks: [task("a", "2026-12-14", "2026-12-18")] });
     await addSprint(host, "S", "2026-12-14", "2027-01-08", ["a"]);
     await openGantt("a");
-    fireEvent.click(screen.getByText("S"));
+    fireEvent.click(
+      screen.getAllByRole("button", { name: "S" }).at(-1) as HTMLElement,
+    );
     const dialog = screen.getByRole("dialog", { name: "Sprint" });
     expect(field(dialog, "Sprint name").value).toBe("S");
     fireEvent.change(field(dialog, "Sprint name"), {
@@ -74,7 +78,9 @@ describe("Sprint dialog", () => {
     const host = fakeHost({ tasks: [task("a", "2026-12-14", "2026-12-18")] });
     await addSprint(host, "S", "2026-12-14", "2027-01-08", ["a"]);
     await openGantt("a");
-    fireEvent.click(screen.getByText("S"));
+    fireEvent.click(
+      screen.getAllByRole("button", { name: "S" }).at(-1) as HTMLElement,
+    );
     const dialog = screen.getByRole("dialog", { name: "Sprint" });
     fireEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
     fireEvent.click(

@@ -176,7 +176,7 @@ test.describe("dragging", () => {
 });
 
 test.describe("rows", () => {
-  test("two tasks share a row, and a task moves into a Sprint", async ({
+  test("each top-level task keeps its own row, reorders, and moves into a Sprint", async ({
     kaneo,
     project,
     open,
@@ -207,10 +207,9 @@ test.describe("rows", () => {
     const top = async (id: string) =>
       (await gantt.bar(id).boundingBox())?.y ?? 0;
 
-    // Gamma fits after Beta, so it shares Beta's row by itself.
-    expect(await top(c)).toBe(await top(b));
-    // Beta up onto Alpha's row: it does not fit there, so it is held back.
-    // Into the Sprint's empty row under Alpha, it goes.
+    // Even non-overlapping top-level tasks sit on separate rows.
+    expect(await top(c)).toBeGreaterThan(await top(b));
+    // Drag Beta into the Sprint's empty row under Alpha.
     await gantt.drag(
       gantt.bar(b),
       0,
@@ -220,18 +219,93 @@ test.describe("rows", () => {
     await expect
       .poll(async () => (await kaneo.plan(project)).membership[b])
       .toBe(sprint);
-    // Gamma up next to Alpha: it fits there.
+    // Drag Gamma onto Alpha's row: it moves above Alpha, each on its own row.
     await gantt.drag(gantt.bar(c), 0, "move", (await top(a)) - (await top(c)));
     await expect
       .poll(async () => (await kaneo.plan(project)).rows)
-      .toMatchObject({ [a]: 0, [c]: 0, [b]: 1 });
-    await expect(gantt.page.locator(".ksg-left-item").first()).toContainText(
-      "Alpha／Gamma",
-    );
+      .toMatchObject({ [c]: 0, [a]: 1, [b]: 2 });
+    await expect(gantt.page.locator(".ksg-left-head .ksg-link")).toHaveText([
+      "Gamma",
+      "Alpha",
+      "Beta",
+    ]);
     expect(await kaneo.dates(c)).toEqual({
       start: "2026-12-17",
       end: "2026-12-18",
     });
+  });
+
+  test("expands sub-tasks in the left column, reparents via grip, and restores from history", async ({
+    kaneo,
+    project,
+    open,
+  }) => {
+    const { parent } = await plan(kaneo, project);
+    const loose = await kaneo.task(project, {
+      title: "Loose",
+      start: "2026-12-21",
+      end: "2026-12-22",
+    });
+    const gantt = await open("owner");
+    const page = gantt.page;
+
+    // Sub-tasks are expanded in the left column by default and can be folded.
+    await expect(page.locator(".ksg-left-kid")).toHaveCount(1);
+    await expect(page.locator(".ksg-left-kid")).toContainText("Kid");
+    await page
+      .getByRole("button", { name: "Parent", exact: true, expanded: true })
+      .click();
+    await expect(page.locator(".ksg-left-kid")).toHaveCount(0);
+    await page
+      .getByRole("button", { name: "Parent", exact: true, expanded: false })
+      .click();
+    await expect(page.locator(".ksg-left-kid")).toHaveCount(1);
+
+    // Drag Loose's grip onto the middle of Parent's head row.
+    const grip = await page
+      .getByRole("button", { name: "Move Loose", exact: true })
+      .boundingBox();
+    const head = await page
+      .locator(".ksg-left-item", { hasText: "Parent" })
+      .locator(".ksg-left-head")
+      .boundingBox();
+    if (!grip || !head) throw new Error("row not drawn");
+    await page.mouse.move(grip.x + grip.width / 2, grip.y + grip.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(head.x + head.width / 2, head.y + head.height / 2, {
+      steps: 8,
+    });
+    await page.mouse.up();
+
+    const parentOfLoose = async () => {
+      const links: {
+        sourceTaskId: string;
+        targetTaskId: string;
+        relationType: string;
+      }[] = await kaneo.call("GET", `task-relation/project/${project.id}`);
+      return links.find(
+        (r) => r.relationType === "subtask" && r.targetTaskId === loose,
+      )?.sourceTaskId;
+    };
+    await expect.poll(parentOfLoose).toBe(parent);
+    await expect(page.locator(".ksg-left-kid")).toHaveCount(2);
+
+    // Restore from the History dialog.
+    await gantt.button("History").click();
+    const dialog = page.getByRole("dialog", { name: "History", exact: true });
+    const entry = dialog
+      .getByRole("listitem")
+      .filter({ hasText: "Loose" })
+      .first();
+    await expect(entry).toContainText("(top level) → Parent");
+    await entry
+      .getByRole("button", {
+        name: "Put back under the earlier parent",
+        exact: true,
+      })
+      .click();
+    await expect.poll(parentOfLoose).toBeUndefined();
+    await expect(page.locator(".ksg-left-kid")).toHaveCount(1);
   });
 });
 
@@ -244,10 +318,13 @@ test.describe("who may edit", () => {
     const { parent, kid } = await plan(kaneo, project);
     const gantt = await open("member");
     const day = await dayView(gantt, parent);
-    await expect(gantt.button("Task")).toHaveCount(0);
+    await expect(
+      gantt.page.getByRole("form", { name: "New task" }),
+    ).toHaveCount(0);
     await gantt.drag(gantt.bar(kid), 2 * day);
     await gantt.page.keyboard.press("ArrowRight");
     await expect(gantt.page.locator("[data-hit=handle]")).toHaveCount(0);
+    await expect(gantt.page.locator(".ksg-grip")).toHaveCount(0);
     await gantt.bar(kid).dblclick();
     await expect(gantt.page).toHaveURL(
       new RegExp(`taskId=${kid}|/task/${kid}`),

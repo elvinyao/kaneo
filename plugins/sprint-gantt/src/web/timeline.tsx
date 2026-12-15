@@ -3,7 +3,7 @@ import type { Calendar } from "./calendar.js";
 import { Handles } from "./handles.js";
 import { BOX_HEAD, LANE_HEIGHT, type Layout, laneY } from "./layout.js";
 import type { Bar } from "./model.js";
-import type { Scale, ViewScale } from "./scale.js";
+import { headerTicks, type Scale, type ViewScale } from "./scale.js";
 import { TaskBar } from "./task-bar.js";
 import { TimelineGrid } from "./timeline-grid.js";
 
@@ -29,6 +29,7 @@ type Props = {
   selectedId: string | null;
   editable: boolean;
   label: string;
+  weekdays: readonly string[];
   handlers: {
     onPointerDown: PointerEventHandler<SVGSVGElement>;
     onPointerMove: PointerEventHandler<SVGSVGElement>;
@@ -44,6 +45,7 @@ type Span = { x: number; w: number };
 export function Timeline(props: Props) {
   const { layout, scale, today, look } = props;
   const width = scale.width;
+  const ticks = headerTicks(scale, props.view);
   const span = (start: number, end: number): Span => {
     const x = scale.x(start);
     return { x, w: Math.max(scale.x(end + 1) - x, 3) };
@@ -91,100 +93,120 @@ export function Timeline(props: Props) {
   };
 
   return (
-    <svg
-      className={`ksg-timeline${props.editable ? " ksg-editable" : ""}`}
-      width={width}
-      height={layout.height}
-      viewBox={`0 0 ${width} ${layout.height}`}
-      role="application"
-      aria-label={props.label}
-      // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- the timeline takes focus for its arrow-key editing
-      tabIndex={0}
-      {...props.handlers}
-    >
-      <defs>
-        <pattern
-          id="ksg-hatch"
-          width="6"
-          height="6"
-          patternUnits="userSpaceOnUse"
-          patternTransform="rotate(45)"
-        >
-          <line x1="0" y1="0" x2="0" y2="6" className="ksg-hatch-line" />
-        </pattern>
-      </defs>
-      <TimelineGrid {...props} width={width} height={layout.height} />
+    <>
+      {/* HTML strip so month/year labels stick to the left edge while scrolling. */}
+      <div className="ksg-top-ticks" style={{ width }} aria-hidden="true">
+        {ticks.top.map((tick) => (
+          <div
+            key={tick.x}
+            className="ksg-top-tick"
+            style={{ left: tick.x, width: tick.width }}
+          >
+            <span>{tick.label}</span>
+          </div>
+        ))}
+      </div>
+      <svg
+        className={`ksg-timeline${props.editable ? " ksg-editable" : ""}`}
+        width={width}
+        height={layout.height}
+        viewBox={`0 0 ${width} ${layout.height}`}
+        role="application"
+        aria-label={props.label}
+        // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- the timeline takes focus for its arrow-key editing
+        tabIndex={0}
+        {...props.handlers}
+      >
+        <defs>
+          <pattern
+            id="ksg-hatch"
+            width="6"
+            height="6"
+            patternUnits="userSpaceOnUse"
+            patternTransform="rotate(45)"
+          >
+            <line x1="0" y1="0" x2="0" y2="6" className="ksg-hatch-line" />
+          </pattern>
+        </defs>
+        <TimelineGrid
+          {...props}
+          ticks={ticks}
+          width={width}
+          height={layout.height}
+        />
 
-      {layout.groups.map((group) => {
-        if (!group.frame) return null;
-        const { frame } = group;
-        const s = span(frame.start, frame.end);
-        return (
-          <g key={frame.id}>
-            <rect
-              className={`ksg-frame${mark(frame.id)}`}
-              x={s.x}
-              y={group.top + 3}
-              width={s.w}
-              height={group.bottom - group.top - 3}
-              rx={6}
-            />
-            {props.editable && (
-              <Handles
-                kind="frame"
-                id={frame.id}
+        {layout.groups.map((group) => {
+          if (!group.frame) return null;
+          const { frame } = group;
+          const s = span(frame.start, frame.end);
+          return (
+            <g key={frame.id}>
+              <rect
+                className={`ksg-frame${mark(frame.id)}`}
                 x={s.x}
+                y={group.top + 3}
                 width={s.w}
-                y={group.top + 4}
-                height={20}
+                height={group.bottom - group.top - 3}
+                rx={6}
               />
-            )}
-          </g>
-        );
-      })}
-
-      {layout.boxes.map((box) => {
-        const { item } = box;
-        const container = box.frame?.id ?? "";
-        if (box.lanes === 0) return bar(item, "item", container, box.y, box.h);
-        const s = span(item.start, item.end);
-        const owner = look.owner(item);
-        return (
-          <g key={item.id}>
-            <rect
-              className={`ksg-box ksg-box--${look.kind(item.id)}${mark(item.id)}`}
-              data-hit="box"
-              data-kind="item"
-              data-id={item.id}
-              data-container={container}
-              x={s.x}
-              y={box.y}
-              width={s.w}
-              height={box.h}
-              rx={5}
-            >
-              <title>{item.title}</title>
-            </rect>
-            <g className="ksg-box-head" pointerEvents="none">
-              {owner && (
-                <circle
-                  cx={s.x + 8}
-                  cy={box.y + BOX_HEAD / 2}
-                  r={4}
-                  fill={owner}
+              {props.editable && (
+                <Handles
+                  kind="frame"
+                  id={frame.id}
+                  x={s.x}
+                  width={s.w}
+                  y={group.top + 4}
+                  height={20}
                 />
               )}
-              <text x={s.x + (owner ? 16 : 6)} y={box.y + BOX_HEAD / 2 + 4}>
-                {`${item.title}  ${look.workdays(item)}d`}
-              </text>
             </g>
-            {handles("item", item.id, s, box.y, BOX_HEAD + 4)}
-            {item.kids.map((kid) =>
-              bar(kid, "kid", item.id, laneY(box, kid.lane), LANE_HEIGHT - 4),
-            )}
-          </g>
-        );
-      })}
-    </svg>
+          );
+        })}
+
+        {layout.boxes.map((box) => {
+          const { item } = box;
+          const container = box.frame?.id ?? "";
+          if (box.lanes === 0)
+            return bar(item, "item", container, box.y, box.h);
+          const s = span(item.start, item.end);
+          const owner = look.owner(item);
+          return (
+            <g key={item.id}>
+              <rect
+                className={`ksg-box ksg-box--${look.kind(item.id)}${mark(item.id)}`}
+                data-hit="box"
+                data-kind="item"
+                data-id={item.id}
+                data-container={container}
+                x={s.x}
+                y={box.y}
+                width={s.w}
+                height={box.h}
+                rx={5}
+              >
+                <title>{item.title}</title>
+              </rect>
+              <g className="ksg-box-head" pointerEvents="none">
+                {owner && (
+                  <circle
+                    cx={s.x + 8}
+                    cy={box.y + BOX_HEAD / 2}
+                    r={4}
+                    fill={owner}
+                  />
+                )}
+                <text x={s.x + (owner ? 16 : 6)} y={box.y + BOX_HEAD / 2 + 4}>
+                  {`${item.title}  ${look.workdays(item)}d`}
+                </text>
+              </g>
+              {handles("item", item.id, s, box.y, BOX_HEAD + 4)}
+              {item.kids.map((kid) =>
+                bar(kid, "kid", item.id, laneY(box, kid.lane), LANE_HEIGHT - 4),
+              )}
+            </g>
+          );
+        })}
+      </svg>
+    </>
   );
 }

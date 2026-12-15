@@ -129,6 +129,7 @@ describe("history", () => {
     const named = await k.call("owner", "POST", `${P}/versions`, {
       name: "Before review",
       tasks,
+      parents: { k1: "t1" },
     });
     expect(named.status).toBe(201);
     const list = (await k.call("viewer", "GET", `${P}/versions`)).body;
@@ -144,6 +145,7 @@ describe("history", () => {
     expect(full.body).toMatchObject({
       name: "Before review",
       tasks,
+      parents: { k1: "t1" },
       plan: { rev: 0 },
     });
   });
@@ -171,6 +173,34 @@ describe("history", () => {
     expect((await k.call("viewer", "GET", `${P}/versions/gone`)).status).toBe(
       404,
     );
+  });
+
+  it("logs parent-only changes and rejects an entry with nothing changed", async () => {
+    expect(
+      (
+        await k.call("owner", "POST", `${P}/history`, {
+          reason: "parent",
+          tasks: [],
+        })
+      ).status,
+    ).toBe(400);
+    const saved = await k.call("owner", "POST", `${P}/history`, {
+      reason: "parent",
+      tasks: [],
+      parents: [
+        {
+          id: "k1",
+          title: "Kid",
+          from: null,
+          to: { id: "p1", title: "Parent" },
+        },
+      ],
+    });
+    expect(saved.status).toBe(201);
+    expect((await today()).body[0]).toMatchObject({
+      reason: "parent",
+      parents: [{ id: "k1", from: null, to: { id: "p1", title: "Parent" } }],
+    });
   });
 
   it("logs a due date that was cleared", async () => {

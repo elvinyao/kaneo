@@ -4,7 +4,10 @@ import type { Version } from "../shared/history.js";
 import { emptyPlan } from "../shared/plan.js";
 import {
   describeChanges,
+  describeParents,
   snapshotOf,
+  versionParentChanges,
+  versionRelations,
   versionTasks,
 } from "./history-changes.js";
 import type { Model } from "./model.js";
@@ -31,6 +34,26 @@ describe("history helpers", () => {
         from: { start: "2026-12-02", end: "2026-12-05" },
         to: { start: "2026-12-02", end: "2026-12-09" },
       },
+    ]);
+  });
+
+  it("describes parent changes, keeping titles from before when a task disappears", () => {
+    const before = model("2026-12-05");
+    const after = build(
+      [],
+      [
+        item("p", d("2026-12-01"), d("2026-12-31"), T("p")),
+        item("k", d("2026-12-02"), d("2026-12-05"), T("k")),
+      ],
+    );
+    expect(describeParents(before, after)).toEqual([
+      { id: "k", title: "K", from: { id: "p", title: "P" }, to: null },
+    ]);
+    expect(describeParents(after, before)).toEqual([
+      { id: "k", title: "K", from: null, to: { id: "p", title: "P" } },
+    ]);
+    expect(describeParents(before, build([], []))).toEqual([
+      { id: "k", title: "K", from: { id: "p", title: "P" }, to: null },
     ]);
   });
 
@@ -100,5 +123,66 @@ describe("history helpers across Sprints", () => {
       priority: "high",
       assigneeName: "Sato",
     });
+  });
+
+  it("restores saved parent links and falls back to live links on older versions", () => {
+    const live = model("2026-12-05");
+    const liveRel = [
+      {
+        id: "r1",
+        sourceTaskId: "p",
+        targetTaskId: "k",
+        relationType: "subtask",
+      },
+    ];
+    const legacy: Version = {
+      id: "v0",
+      kind: "named",
+      name: "v0",
+      at: "",
+      userId: null,
+      tasks: snapshotOf(live),
+      plan: emptyPlan(),
+    };
+    expect(versionRelations(legacy, liveRel)).toEqual(liveRel);
+    expect(versionParentChanges(legacy, live)).toEqual([]);
+
+    const saved: Version = {
+      ...legacy,
+      parents: { k: "gone" },
+      tasks: {
+        ...snapshotOf(live),
+        deleted: { title: "Del", start: "2026-12-01", end: "2026-12-02" },
+      },
+    };
+    expect(versionRelations(saved, liveRel)).toEqual([
+      {
+        id: "gone:k",
+        sourceTaskId: "gone",
+        targetTaskId: "k",
+        relationType: "subtask",
+      },
+    ]);
+    // Parent "gone" no longer exists, so k becomes top-level; p is unchanged.
+    expect(versionParentChanges(saved, live)).toEqual([
+      { id: "k", title: "K", from: { id: "p", title: "P" }, to: null },
+    ]);
+    const same: Version = { ...legacy, parents: { k: "p" } };
+    expect(versionParentChanges(same, live)).toEqual([]);
+    const relink: Version = {
+      ...legacy,
+      parents: { k: "p" },
+      tasks: snapshotOf(live),
+    };
+    const flat = build(
+      [],
+      [
+        item("p", d("2026-12-01"), d("2026-12-31"), T("p")),
+        item("k", d("2026-12-02"), d("2026-12-05"), T("k")),
+      ],
+    );
+    expect(versionParentChanges(relink, flat)).toEqual([
+      { id: "k", title: "K", from: null, to: { id: "p", title: "P" } },
+    ]);
   });
 });

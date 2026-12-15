@@ -1,10 +1,13 @@
+import { partsOf } from "../shared/day.js";
 import type { Calendar } from "./calendar.js";
 import { HEADER_HEIGHT } from "./layout.js";
-import { headerTicks, type Scale, type ViewScale } from "./scale.js";
+import type { Scale, Tick, ViewScale } from "./scale.js";
 
 type Props = {
   scale: Scale;
   view: ViewScale;
+  ticks: { top: Tick[]; bottom: Tick[] };
+  weekdays: readonly string[];
   calendar: Calendar;
   today: number;
   width: number;
@@ -15,12 +18,13 @@ type Props = {
 export function TimelineGrid({
   scale,
   view,
+  ticks,
+  weekdays,
   calendar,
   today,
   width,
   height,
 }: Props) {
-  const ticks = headerTicks(scale, view);
   // A line where hidden days were taken out.
   const shown = new Set(scale.days);
   const body = { y: HEADER_HEIGHT, height: height - HEADER_HEIGHT };
@@ -58,26 +62,43 @@ export function TimelineGrid({
             />
           ) : null,
         )}
-      {ticks.bottom.map((t) => (
-        <g key={`b${t.x}`}>
-          <line className="ksg-grid" x1={t.x} x2={t.x} y1={22} y2={height} />
-          {t.width >= 16 && (
-            <text className="ksg-tick" x={t.x + 3} y={37}>
-              {t.label}
-            </text>
-          )}
-        </g>
-      ))}
-      {/* The range runs from month to month, so each top label has room. */}
+      {ticks.bottom.map((t) => {
+        const off = view === "day" && calendar.isOff(t.day);
+        return (
+          <g key={`b${t.x}`}>
+            <line className="ksg-grid" x1={t.x} x2={t.x} y1={22} y2={height} />
+            {view === "day" ? (
+              <text
+                className={`ksg-tick ksg-tick--day${off ? " ksg-tick--off" : ""}`}
+                x={t.x + t.width / 2}
+                textAnchor="middle"
+              >
+                <tspan x={t.x + t.width / 2} y={31}>
+                  {t.label}
+                </tspan>
+                <tspan x={t.x + t.width / 2} y={41}>
+                  {weekdays[partsOf(t.day).weekday]}
+                </tspan>
+              </text>
+            ) : (
+              t.width >= 16 && (
+                <text className="ksg-tick" x={t.x + 3} y={37}>
+                  {t.label}
+                </text>
+              )
+            )}
+          </g>
+        );
+      })}
       {ticks.top.map((t) => (
-        <text
+        <line
           key={`t${t.x}`}
-          className="ksg-tick ksg-tick--top"
-          x={t.x + 4}
-          y={15}
-        >
-          {t.label}
-        </text>
+          className="ksg-grid"
+          x1={t.x}
+          x2={t.x}
+          y1={0}
+          y2={22}
+        />
       ))}
       <line
         className="ksg-axis"

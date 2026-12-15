@@ -2,14 +2,15 @@ import { describe, expect, it } from "vite-plus/test";
 import { dayFromYmd as d } from "../shared/day.js";
 import { makeCalendar } from "./calendar.js";
 import { applyChange, locate, outOfBounds, overflowingBoxes } from "./edit.js";
-import type { Item, Kid, Model } from "./model.js";
+import type { Kid, Model } from "./model.js";
 import { frame, item, kid, model } from "./test-model.js";
 
 // Weekends are off; 12/14 is a Monday.
 const calendar = makeCalendar(new Map(), { weekends: false, holidays: false });
 
-// Sprint s (12/1–12/31): row 0 holds p (12/14–12/18, kids k1 and k2) and
-// q (12/21–12/23); row 1 holds r (12/2–12/4). Below the Sprints: x (12/7).
+// Sprint s (12/1–12/31): p (12/14–12/18, kids k1 and k2), then q
+// (12/21–12/23), then r (12/2–12/4), each on its own row. Below the
+// Sprints: x (12/7).
 const base = (): Model =>
   model(
     [
@@ -20,8 +21,8 @@ const base = (): Model =>
             kid("k2", d("2026-12-14"), d("2026-12-15"), 1),
           ],
         }),
-        item("q", d("2026-12-21"), d("2026-12-23")),
-        item("r", d("2026-12-02"), d("2026-12-04"), { row: 1 }),
+        item("q", d("2026-12-21"), d("2026-12-23"), { row: 1 }),
+        item("r", d("2026-12-02"), d("2026-12-04"), { row: 2 }),
       ]),
       frame("t", d("2027-01-04"), d("2027-01-29")),
     ],
@@ -34,7 +35,6 @@ const find = (m: Model | null, id: string) => {
   return at.kind === "kid" ? at.kid : at.item;
 };
 const laneOf = (m: Model | null, id: string) => (find(m, id) as Kid).lane;
-const rowOf = (m: Model | null, id: string) => (find(m, id) as Item).row;
 const ymd = (m: Model | null, id: string) => {
   const b = find(m, id);
   return [b.start, b.end].map((x) =>
@@ -44,19 +44,10 @@ const ymd = (m: Model | null, id: string) => {
 
 describe("applyChange: dates", () => {
   it("moves an item keeping its working days, and its sub-tasks with it", () => {
-    // 12/15 Tue to 12/21 Mon: 5 working days, over the weekend.
-    const m = applyChange(
-      base(),
-      { kind: "item", id: "p" },
-      { mode: "move", start: d("2026-12-15") },
-      calendar,
-    );
-    // q (12/21–) is now in the way.
-    expect(m).toBeNull();
-    const free = base();
-    free.frames[0]?.items.splice(1, 1);
+    // 12/15 Tue to 12/21 Mon: 5 working days, over the weekend. q is on a
+    // row of its own, so it is not in the way.
     const moved = applyChange(
-      free,
+      base(),
       { kind: "item", id: "p" },
       { mode: "move", start: d("2026-12-15") },
       calendar,
@@ -183,52 +174,109 @@ describe("applyChange: rows and lanes", () => {
     );
   };
 
-  it("puts an item in a row it fits, and closes the row it left", () => {
-    const m = move("r", { frameId: "s", row: 0 });
-    expect(m?.frames[0]?.items.map((i) => [i.id, i.row])).toEqual([
-      ["r", 0],
-      ["p", 0],
-      ["q", 0],
-    ]);
-    expect(m?.frames[0]?.rows).toBe(1);
-    expect(move("q", { frameId: "s", row: 1 })?.frames[0]?.rows).toBe(2);
-  });
+  const rows = (m: Model | null, frame = 0) =>
+    m?.frames[frame]?.items.map((i) => [i.id, i.row]);
 
-  it("refuses a row where the item would overlap", () => {
-    expect(move("q", { frameId: "s", row: 0 }, d("2026-12-17"))).toBeNull();
+  it("puts an item on another row, taking the place of the task there", () => {
+    expect(rows(move("r", { frameId: "s", row: 0 }))).toEqual([
+      ["r", 0],
+      ["p", 1],
+      ["q", 2],
+    ]);
+    expect(rows(move("p", { frameId: "s", row: 2 }))).toEqual([
+      ["q", 0],
+      ["r", 1],
+      ["p", 2],
+    ]);
+    expect(move("q", { frameId: "s", row: 1 })?.frames[0]?.rows).toBe(3);
   });
 
   it("moves an item to another Sprint only when it fits there", () => {
     expect(move("q", { frameId: "t", row: 0 })).toBeNull();
     const m = move("q", { frameId: "t", row: 0 }, d("2027-01-05"));
-    expect(m?.frames[1]?.items.map((i) => i.id)).toEqual(["q"]);
-    expect(m?.frames[0]?.items.map((i) => i.id)).toEqual(["p", "r"]);
+    expect(rows(m, 1)).toEqual([["q", 0]]);
+    expect(rows(m)).toEqual([
+      ["p", 0],
+      ["r", 1],
+    ]);
   });
 
-  it("takes an item out of every Sprint, and keeps it for an unknown one", () => {
+  it("takes an item out of every Sprint, but never into an unknown one", () => {
     const out = move("q", { frameId: null, row: 1 });
     expect(out?.loose.map((i) => [i.id, i.row])).toEqual([
       ["x", 0],
       ["q", 1],
     ]);
-    const kept = move("q", { frameId: "gone", row: 2 });
-    expect(kept?.frames[0]?.items.map((i) => [i.id, i.row])).toEqual([
-      ["p", 0],
-      ["r", 1],
-      ["q", 2],
-    ]);
+    expect(move("q", { frameId: "gone", row: 2 })).toBeNull();
   });
 
   it("puts a sub-task in another lane of its parent, if it fits", () => {
-    const m = move("k1", { lane: 1 });
+    const m = move("k1", { parentId: "p", lane: 1 });
     expect(laneOf(m, "k1")).toBe(0);
     expect(laneOf(m, "k2")).toBe(0);
-    expect(move("k1", { lane: 1 }, d("2026-12-15"))).toBeNull();
+    expect(move("k1", { parentId: "p", lane: 1 }, d("2026-12-15"))).toBeNull();
   });
 
-  it("ignores a place of the wrong kind", () => {
-    expect(rowOf(move("q", { lane: 3 }), "q")).toBe(0);
-    expect(laneOf(move("k1", { frameId: null, row: 3 }), "k1")).toBe(0);
+  it("makes a task the sub-task of a box it fits in", () => {
+    expect(move("q", { parentId: "p", lane: 2 })).toBeNull();
+    const m = move("q", { parentId: "p", lane: 2 }, d("2026-12-14"));
+    expect(find(m, "q")).toMatchObject({ lane: 2 });
+    expect(rows(m)).toEqual([
+      ["p", 0],
+      ["r", 1],
+    ]);
+    expect(locate(m as Model, { kind: "item", id: "q" })).toMatchObject({
+      kind: "kid",
+      item: { id: "p" },
+    });
+  });
+
+  it("keeps a task with sub-tasks on top, and a task out of itself", () => {
+    expect(move("p", { parentId: "q", lane: 0 })).toBeNull();
+    expect(move("q", { parentId: "q", lane: 0 })).toBeNull();
+    expect(move("q", { parentId: "gone", lane: 0 })).toBeNull();
+  });
+
+  it("takes a sub-task out of its box onto a row", () => {
+    const m = move("k1", { frameId: "s", row: 1 });
+    expect(rows(m)).toEqual([
+      ["p", 0],
+      ["k1", 1],
+      ["q", 2],
+      ["r", 3],
+    ]);
+    expect(find(m, "p")).toMatchObject({ kids: [{ id: "k2" }] });
+    expect(find(m, "k1")).toMatchObject({ kids: [], lanes: 1 });
+  });
+
+  it("moves a sub-task to another parent", () => {
+    const m = move("k1", { parentId: "q", lane: 0 }, d("2026-12-21"));
+    expect(find(m, "q")).toMatchObject({ kids: [{ id: "k1", lane: 0 }] });
+    expect(find(m, "p")).toMatchObject({ kids: [{ id: "k2" }] });
+    // Outside q's dates: held back.
+    expect(move("k1", { parentId: "q", lane: 0 })).toBeNull();
+  });
+
+  it("keeps every date of a task that only changes row", () => {
+    const m = base();
+    const r = find(m, "r");
+    // A start on a Saturday stays.
+    r.start = d("2026-12-05");
+    const moved = applyChange(
+      m,
+      { kind: "item", id: "r" },
+      { mode: "move", start: r.start, place: { frameId: "s", row: 0 } },
+      calendar,
+    );
+    expect(ymd(moved, "r")).toEqual(["2026-12-05", "2026-12-04"]);
+    // Moving a bar from Saturday to Monday keeps the same next working day (0 diff).
+    const sun = applyChange(
+      m,
+      { kind: "item", id: "r" },
+      { mode: "move", start: d("2026-12-07") },
+      calendar,
+    );
+    expect(ymd(sun, "r")[0]).toBe("2026-12-07");
   });
 });
 
@@ -249,14 +297,6 @@ describe("applyChange: bars already outside their box", () => {
       calendar,
     );
     expect(ymd(m, "q")).toEqual(["2026-12-24", "2026-12-28"]);
-    expect(
-      applyChange(
-        stray(),
-        { kind: "item", id: "q" },
-        { mode: "move", start: d("2026-12-16") },
-        calendar,
-      ),
-    ).toBeNull();
   });
 
   it("lets a Sprint change even while an item sticks out", () => {
@@ -267,6 +307,45 @@ describe("applyChange: bars already outside their box", () => {
       calendar,
     );
     expect(m?.frames[0]?.start).toBe(d("2026-11-30"));
+  });
+
+  it("still refuses to drop a stray task into another Sprint or parent it does not fit", () => {
+    expect(
+      applyChange(
+        stray(),
+        { kind: "item", id: "q" },
+        {
+          mode: "move",
+          start: d("2026-12-21"),
+          place: { parentId: "p", lane: 0 },
+        },
+        calendar,
+      ),
+    ).toBeNull();
+    expect(
+      applyChange(
+        stray(),
+        { kind: "item", id: "q" },
+        {
+          mode: "move",
+          start: d("2026-12-21"),
+          place: { frameId: "t", row: 0 },
+        },
+        calendar,
+      ),
+    ).toBeNull();
+    // Moving it out of every Sprint is always allowed.
+    const out = applyChange(
+      stray(),
+      { kind: "item", id: "q" },
+      {
+        mode: "move",
+        start: d("2026-12-21"),
+        place: { frameId: null, row: 1 },
+      },
+      calendar,
+    );
+    expect(out?.loose.map((i) => i.id)).toEqual(["x", "q"]);
   });
 
   it("lets a stray sub-task move, but not onto another", () => {
@@ -283,7 +362,11 @@ describe("applyChange: bars already outside their box", () => {
     const onto = applyChange(
       m,
       { kind: "kid", id: "k1" },
-      { mode: "move", start: d("2026-12-14"), place: { lane: 1 } },
+      {
+        mode: "move",
+        start: d("2026-12-14"),
+        place: { parentId: "p", lane: 1 },
+      },
       calendar,
     );
     expect(onto).toBeNull();

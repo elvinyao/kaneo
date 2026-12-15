@@ -104,6 +104,7 @@ export function useGanttData(workspaceId: string, projectId: string) {
     relations: links,
     kinds: kinds.data?.kind.byTask ?? new Map<string, string>(),
     kindFieldId: kinds.data?.kind.fieldId ?? null,
+    kindOptions: kinds.data?.kind.options ?? [],
     works: kinds.data?.work.byTask ?? new Map<string, string>(),
     work: {
       fieldId: kinds.data?.work.fieldId ?? null,

@@ -31,15 +31,15 @@ const plan = async (host: Host) =>
 type Fill = {
   name?: string;
   where?: string;
+  kind?: string;
   work?: string;
   days?: number;
   assignee?: string;
 };
-// Opens the form from the toolbar, fills it in and sends it.
+// Fills in the permanent inline create bar and submits it.
 function createTask(fill: Fill = {}) {
-  fireEvent.click(screen.getByRole("button", { name: "Task" }));
-  const dialog = screen.getByRole("dialog", { name: "New task" });
-  const field = (name: string) => within(dialog).getByLabelText(name);
+  const form = screen.getByRole("form", { name: "New task" });
+  const field = (name: string) => within(form).getByLabelText(name);
   fireEvent.change(field("Task name"), {
     target: { value: fill.name ?? "Write it" },
   });
@@ -51,16 +51,17 @@ function createTask(fill: Fill = {}) {
     fireEvent.change(select, { target: { value: option.value } });
   };
   choose("Put in", fill.where);
+  choose("種別", fill.kind);
   choose("作業", fill.work);
   choose("Assignee", fill.assignee);
   if (fill.days !== undefined)
     fireEvent.change(field("Working days"), { target: { value: fill.days } });
-  fireEvent.click(within(dialog).getByRole("button", { name: "Create" }));
-  return dialog;
+  fireEvent.click(within(form).getByRole("button", { name: "Add" }));
+  return form;
 }
 
-describe("creating a task from the toolbar", () => {
-  it("puts it in today's Sprint, in the first row with room, from today", async () => {
+describe("creating from the inline bar", () => {
+  it("puts it in today's Sprint, from today, and keeps the pickers for the next task", async () => {
     const host = fakeHost({
       tasks: [task("a", "2026-12-14", "2026-12-15")],
       members: [{ id: "u1", name: "Tanaka" }],
@@ -69,15 +70,25 @@ describe("creating a task from the toolbar", () => {
     });
     const id = await addSprint(host, "S", "2026-12-14", "2027-01-08", ["a"]);
     await openGantt("a");
-    createTask({ days: 3, work: "コード", assignee: "Tanaka" });
+    const form = createTask({ days: 2, work: "コード", assignee: "Tanaka" });
 
-    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-    // Tuesday to Thursday: three working days, in the row below "a".
+    await waitFor(() =>
+      expect(
+        (within(form).getByLabelText("Task name") as HTMLInputElement).value,
+      ).toBe(""),
+    );
+    // Only the name clears so the next task can be added straight away.
+    expect(
+      (within(form).getByLabelText("作業") as HTMLSelectElement).value,
+    ).toBe("コード");
+    expect(
+      (within(form).getByLabelText("Assignee") as HTMLSelectElement).value,
+    ).toBe("u1");
     expect(created(host)).toMatchObject({
       title: "Write it",
       status: "to-do",
       startDate: iso("2026-12-15"),
-      dueDate: iso("2026-12-17"),
+      dueDate: iso("2026-12-16"),
       assigneeId: "u1",
     });
     expect(host.works.get("new-1")).toBe("コード");
@@ -113,7 +124,7 @@ describe("creating a task from the toolbar", () => {
     expect(created(host)).toMatchObject({
       status: "doing",
       startDate: iso("2026-12-15"),
-      dueDate: iso("2026-12-15"),
+      dueDate: iso("2026-12-17"),
       assigneeId: null,
     });
     expect(host.works.has("new-1")).toBe(false);
@@ -143,44 +154,71 @@ describe("creating a task from the toolbar", () => {
     await waitFor(() => expect(created(bare)?.status).toBe("to-do"));
   });
 
-  it("can be cancelled, and asks for a name and at least one day", async () => {
+  it("asks for a name and at least one day, and ignores blank submits", async () => {
     const host = fakeHost({ tasks: [task("a", "2026-12-14", "2026-12-18")] });
     await openGantt("a");
-    const dialog = createTask({ name: "  " });
-    expect(
-      within(dialog).getByRole("button", { name: "Create" }),
-    ).toHaveProperty("disabled", true);
-    const days = within(dialog).getByLabelText(
+    const form = createTask({ name: "  " });
+    expect(within(form).getByRole("button", { name: "Add" })).toHaveProperty(
+      "disabled",
+      true,
+    );
+    fireEvent.submit(form);
+    const days = within(form).getByLabelText(
       "Working days",
     ) as HTMLInputElement;
+    expect(days.value).toBe("3");
     fireEvent.change(days, { target: { value: "0" } });
     expect(days.value).toBe("1");
-    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
-    expect(screen.queryByRole("dialog")).toBeNull();
     expect(host.tasks()).toHaveLength(1);
   });
 
-  it("stays open and says so when the task could not be created", async () => {
+  it("keeps the typed name and says so when the task could not be created", async () => {
     const host = fakeHost({ tasks: [task("a", "2026-12-14", "2026-12-18")] });
     host.fail(`POST /task/${PROJECT}`);
     await openGantt("a");
-    createTask();
+    const form = createTask({ name: "Keep me" });
     await waitFor(() =>
       expect(host.toast.error).toHaveBeenCalledWith(
         "Could not save the change. Try again.",
       ),
     );
-    expect(screen.getByRole("dialog")).toBeTruthy();
+    expect(
+      (within(form).getByLabelText("Task name") as HTMLInputElement).value,
+    ).toBe("Keep me");
   });
 
   it("creates the task even when the history entry fails", async () => {
     const host = fakeHost({ tasks: [task("a", "2026-12-14", "2026-12-18")] });
     host.fail(`POST ${P}/history`);
     await openGantt("a");
-    createTask();
-    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    const form = createTask();
+    await waitFor(() =>
+      expect(
+        (within(form).getByLabelText("Task name") as HTMLInputElement).value,
+      ).toBe(""),
+    );
     expect(created(host)).toBeTruthy();
     expect(host.toast.error).not.toHaveBeenCalled();
+  });
+
+  it("falls back to No Sprint when the picked Sprint is deleted", async () => {
+    const host = fakeHost({ tasks: [task("a", "2026-12-14", "2026-12-18")] });
+    await addSprint(host, "S", "2026-12-14", "2027-01-08");
+    await openGantt("a");
+    fireEvent.click(
+      screen.getAllByRole("button", { name: "S" }).at(-1) as HTMLElement,
+    );
+    const dialog = screen.getByRole("dialog", { name: "Sprint" });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
+    fireEvent.click(
+      within(dialog).getByRole("button", {
+        name: "Delete Sprint, keep its tasks",
+      }),
+    );
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    createTask({ name: "After" });
+    await waitFor(() => expect(created(host)).toBeTruthy());
+    expect((await plan(host)).membership).toEqual({});
   });
 });
 
@@ -196,8 +234,12 @@ describe("creating a sub-task", () => {
     });
     await addSprint(host, "S", "2026-12-14", "2027-01-08", ["parent"]);
     await openGantt("parent");
-    createTask({ where: "Sub-task of parent", days: 2 });
-    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    const form = createTask({ where: "Sub-task of parent", days: 2 });
+    await waitFor(() =>
+      expect(
+        (within(form).getByLabelText("Task name") as HTMLInputElement).value,
+      ).toBe(""),
+    );
     expect(host.relations).toContainEqual(subtask("parent", "new-1"));
     expect(host.kinds.get("new-1")).toBe("テーマ");
     expect(created(host)).toMatchObject({
@@ -218,6 +260,28 @@ describe("creating a sub-task", () => {
     createTask({ where: "Sub-task of parent" });
     await waitFor(() => expect(created(host)).toBeTruthy());
     expect(host.kinds.has("new-1")).toBe(false);
+  });
+
+  it("lets admins pick 種別 for a top-level task and hides it for a sub-task", async () => {
+    const host = fakeHost({
+      tasks: [task("parent", "2026-12-14", "2026-12-31")],
+      kinds: { parent: "テーマ" },
+      kindOptions: ["テーマ", "一時タスク"],
+    });
+    await openGantt("parent");
+    const form = createTask({ name: "Adhoc", kind: "一時タスク" });
+    await waitFor(() =>
+      expect(
+        (within(form).getByLabelText("Task name") as HTMLInputElement).value,
+      ).toBe(""),
+    );
+    expect(host.kinds.get("new-1")).toBe("一時タスク");
+
+    expect(within(form).getByLabelText("種別")).toBeTruthy();
+    const where = within(form).getByLabelText("Put in") as HTMLSelectElement;
+    const sub = [...where.options].find((o) => o.text === "Sub-task of parent");
+    fireEvent.change(where, { target: { value: sub?.value } });
+    expect(within(form).queryByLabelText("種別")).toBeNull();
   });
 });
 

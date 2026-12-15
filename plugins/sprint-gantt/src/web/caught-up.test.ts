@@ -26,8 +26,8 @@ describe("caughtUp", () => {
     const before = model("2026-12-18");
     const after = model("2026-12-21");
     const live = model("2026-12-21");
-    const [frame] = live.frames;
-    if (frame?.items[0]) frame.items[0].end = d("2026-12-31");
+    const [first] = live.frames;
+    if (first?.items[0]) first.items[0].end = d("2026-12-31");
     expect(caughtUp(live, before, after)).toBe(true);
   });
 
@@ -38,5 +38,17 @@ describe("caughtUp", () => {
     expect(caughtUp(after, before, after)).toBe(true);
     // A Sprint gone from the live data cannot catch up.
     expect(caughtUp({ ...after, frames: [] }, before, after)).toBe(false);
+  });
+
+  it("waits until the live data shows a parent change too", () => {
+    const before = model("2026-12-18");
+    const after = build([
+      frame("s", d("2026-12-14"), d("2027-01-08"), [
+        item("p", d("2026-12-14"), d("2026-12-25")),
+        item("k", d("2026-12-16"), d("2026-12-18"), { row: 1 }),
+      ]),
+    ]);
+    expect(caughtUp(before, before, after)).toBe(false);
+    expect(caughtUp(after, before, after)).toBe(true);
   });
 });

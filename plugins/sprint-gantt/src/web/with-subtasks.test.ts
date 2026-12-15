@@ -16,6 +16,7 @@ const task = (id: string): PluginTask => ({
   dueDate: null,
 });
 const sub = (parent: string, kid: string) => ({
+  id: `${parent}:${kid}`,
   sourceTaskId: parent,
   targetTaskId: kid,
   relationType: "subtask",

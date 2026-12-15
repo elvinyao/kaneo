@@ -8,8 +8,12 @@ import {
   Plus,
   X,
 } from "lucide-react";
+import { useState } from "react";
+import type { VersionMeta } from "../shared/history.js";
 import type { Hide } from "./calendar.js";
+import { day } from "./history-format.js";
 import type { ViewScale } from "./scale.js";
+import { VersionForm } from "./version-form.js";
 
 const SCALES: ViewScale[] = ["day", "week", "month", "quarter"];
 
@@ -21,10 +25,13 @@ type Props = {
   // Scrolls a screen back (-1) or on (1), or to today (null).
   onScroll: (delta: number | null) => void;
   // Editing controls; null when they do not apply.
-  onAddTask: (() => void) | null;
   onAddSprint: (() => void) | null;
   outOfBounds: number;
   onPullBack: (() => void) | null;
+  versions: readonly VersionMeta[];
+  versionId: string | null;
+  onSelectVersion: (id: string | null) => void;
+  onSaveVersion: ((name: string) => Promise<void>) | null;
   onHistory: () => void;
   onStatusGroups: (() => void) | null;
   onColors: () => void;
@@ -38,6 +45,8 @@ type Props = {
 };
 
 export function Toolbar({ view, t, past, ...props }: Props) {
+  const [saving, setSaving] = useState(false);
+  const save = props.onSaveVersion;
   return (
     <div className="ksg-toolbar">
       <div className="ksg-segment" role="group" aria-label={t("toolbar.scale")}>
@@ -88,6 +97,22 @@ export function Toolbar({ view, t, past, ...props }: Props) {
           </label>
         ))}
       <span className="ksg-spacer" />
+      <select
+        className="ksg-input ksg-version-select"
+        aria-label={t("history.versions")}
+        value={props.versionId ?? ""}
+        onChange={(e) => {
+          setSaving(false);
+          props.onSelectVersion(e.target.value || null);
+        }}
+      >
+        <option value="">{t("history.latest")}</option>
+        {[...props.versions].reverse().map((v) => (
+          <option key={v.id} value={v.id}>
+            {v.name ?? day(v.id.slice("daily-".length))}
+          </option>
+        ))}
+      </select>
       {past ? (
         <>
           <span className="ksg-past">{past.name}</span>
@@ -108,6 +133,35 @@ export function Toolbar({ view, t, past, ...props }: Props) {
         </>
       ) : (
         <>
+          {save && (
+            <div className="ksg-popover-wrap">
+              <button
+                type="button"
+                aria-expanded={saving}
+                onClick={() => setSaving((open) => !open)}
+              >
+                {t("common.save")}
+              </button>
+              {saving && (
+                <div
+                  role="dialog"
+                  aria-label={t("common.save")}
+                  className="ksg-popover"
+                  onKeyDown={(e) => {
+                    if (e.key === "Escape") setSaving(false);
+                  }}
+                >
+                  <VersionForm
+                    onSave={async (name) => {
+                      await save(name);
+                      setSaving(false);
+                    }}
+                    t={t}
+                  />
+                </div>
+              )}
+            </div>
+          )}
           {props.onPullBack && props.outOfBounds > 0 && (
             <button
               type="button"
@@ -115,11 +169,6 @@ export function Toolbar({ view, t, past, ...props }: Props) {
               onClick={props.onPullBack}
             >
               {t("toolbar.pullBack", { count: props.outOfBounds })}
-            </button>
-          )}
-          {props.onAddTask && (
-            <button type="button" onClick={props.onAddTask}>
-              <Plus size={14} aria-hidden="true" /> {t("toolbar.task")}
             </button>
           )}
           {props.onAddSprint && (

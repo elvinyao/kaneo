@@ -54,6 +54,7 @@ export function task(
 }
 
 export const subtask = (parent: string, kid: string): Relation => ({
+  id: `rel:${parent}:${kid}`,
   sourceTaskId: parent,
   targetTaskId: kid,
   relationType: "subtask",
@@ -88,6 +89,7 @@ type Options = {
   relations?: Relation[];
   // 種別 per task; the field exists only when this is given.
   kinds?: Record<string, string>;
+  kindOptions?: string[];
   // 作業 per task, and the field's options; the field exists only when the
   // options are given.
   works?: Record<string, string>;
@@ -163,7 +165,9 @@ export function fakeHost(options: Options = {}): Host {
         return reply(relations);
       if (route === `GET /custom-field/project/${PROJECT}`)
         return reply([
-          ...(options.kinds ? [{ id: "kind", name: KIND_FIELD }] : []),
+          ...(options.kinds || options.kindOptions
+            ? [{ id: "kind", name: KIND_FIELD, options: options.kindOptions }]
+            : []),
           ...(options.workOptions
             ? [{ id: "work", name: WORK_FIELD, options: options.workOptions }]
             : []),
@@ -209,9 +213,41 @@ export function fakeHost(options: Options = {}): Host {
         ]);
         return reply({ id, title: input.title });
       }
+      if (method === "DELETE" && path.startsWith("/task/")) {
+        const id = path.slice("/task/".length);
+        const at = tasks.findIndex((t) => t.id === id);
+        if (at < 0) throw new HttpError(404);
+        const removed = tasks[at];
+        for (let i = relations.length - 1; i >= 0; i--) {
+          const r = relations[i];
+          if (r && (r.sourceTaskId === id || r.targetTaskId === id))
+            relations.splice(i, 1);
+        }
+        setTasks(tasks.filter((t) => t.id !== id));
+        return reply(removed);
+      }
       if (route === "POST /task-relation") {
-        relations.push(input as unknown as Relation);
-        return reply({});
+        const link = {
+          id: `rel:${String(input.sourceTaskId)}:${String(input.targetTaskId)}`,
+          ...input,
+        } as Relation;
+        relations.push(link);
+        return reply(link);
+      }
+      if (method === "DELETE" && path.startsWith("/task-relation/")) {
+        const at = relations.findIndex(
+          (r) => r.id === path.slice("/task-relation/".length),
+        );
+        if (at < 0) throw new HttpError(404);
+        return reply(relations.splice(at, 1)[0]);
+      }
+      if (route === "PUT /custom-field/value") {
+        const { taskId, fieldId, value } = input as Record<string, string>;
+        (fieldId === "work" ? works : kinds).set(
+          taskId as string,
+          value as string,
+        );
+        return reply(input);
       }
       throw new HttpError(404);
     };

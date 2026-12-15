@@ -12,8 +12,9 @@ export const LANE_HEIGHT = 24;
 const DIVIDER_HEIGHT = 12;
 const GROUP_GAP = 8;
 
-// One row of a Sprint (or of the tasks below every Sprint).
-export type Band = { y: number; h: number; items: Item[] };
+// One row of a Sprint (or of the tasks below every Sprint): one task, or
+// none for the empty row at the bottom.
+export type Band = { y: number; h: number; item: Item | null };
 
 export type Group = {
   frame: Frame | null;
@@ -58,19 +59,12 @@ export function layoutRows(
   const pushBands = (group: Group, items: Item[], rows: number) => {
     const count = rows + (extras.row ? 1 : 0);
     for (let row = 0; row < count; row++) {
-      const inRow = items.filter((i) => i.row === row);
-      const placed = inRow.map((item) => {
-        const lanes =
-          item.kids.length === 0
-            ? 0
-            : item.lanes + (extras.laneOf === item.id ? 1 : 0);
-        return { item, lanes };
-      });
-      const h = Math.max(
-        ROW_HEIGHT,
-        ...placed.map((p) => (p.lanes ? boxHeight(p.lanes) + 6 : 0)),
-      );
-      for (const { item, lanes } of placed) {
+      const item = items.find((i) => i.row === row) ?? null;
+      const lanes = !item?.kids.length
+        ? 0
+        : item.lanes + (extras.laneOf === item.id ? 1 : 0);
+      const h = lanes ? boxHeight(lanes) + 6 : ROW_HEIGHT;
+      if (item) {
         boxes.push(
           lanes
             ? { item, frame: group.frame, y: y + 3, h: boxHeight(lanes), lanes }
@@ -83,7 +77,7 @@ export function layoutRows(
               },
         );
       }
-      group.bands.push({ y, h, items: inRow });
+      group.bands.push({ y, h, item });
       y += h;
     }
   };
@@ -146,6 +140,12 @@ export function rowAt(layout: Layout, y: number) {
     ? { frameId: last.frame?.id ?? null, row: last.bands.length - 1 }
     : null;
 }
+
+// The box whose lanes are under a point, if any.
+export const boxAt = (layout: Layout, y: number) =>
+  layout.boxes.find(
+    (b) => b.lanes > 0 && b.y + BOX_HEAD <= y && y < b.y + b.h,
+  ) ?? null;
 
 // The lane of a box under a point, kept inside the box.
 export function laneAt(box: Box, y: number) {

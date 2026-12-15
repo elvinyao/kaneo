@@ -67,6 +67,22 @@ describe("moving and stretching bars", () => {
     expect((await plan(host)).rev).toBe(0);
   });
 
+  it("moves one working day when dragged one column across a hidden weekend in day view", async () => {
+    const host = fakeHost({ tasks: [task("a", "2026-12-17", "2026-12-24")] });
+    await openGantt("a");
+    fireEvent.click(screen.getByRole("button", { name: "Day" }));
+    const bar = shape("bar", "a");
+    const left = Number(bar.getAttribute("x"));
+    // Grab Fri 12/18 (second column of 12/17–12/24, 28px/day) and move 28px right to Mon 12/21.
+    dragBy(bar, 2.8, { x: left + 42 });
+    await waitFor(() =>
+      expect(host.updateTask).toHaveBeenCalledWith(
+        "a",
+        dates("2026-12-18", "2026-12-25"),
+      ),
+    );
+  });
+
   it("keeps a saved move drawn while Kaneo catches up, for a while at most", async () => {
     vi.useFakeTimers({
       toFake: ["Date", "setTimeout", "clearTimeout"],
@@ -179,7 +195,7 @@ describe("moving and stretching bars", () => {
 });
 
 describe("rows and lanes", () => {
-  it("drags a task up into a row it can share", async () => {
+  it("drags a task up above another row, renumbering the rest", async () => {
     const host = fakeHost({
       tasks: [
         task("a", "2026-12-14", "2026-12-15"),
@@ -196,14 +212,15 @@ describe("rows and lanes", () => {
     });
     await openGantt("a");
     const [a, b] = [shape("bar", "a"), shape("bar", "b")];
-    expect(y(b)).toBeGreaterThan(y(a));
-    dragBy(b, 0, { dy: y(a) - y(b) });
+    const topA = y(a);
+    expect(y(b)).toBeGreaterThan(topA);
+    dragBy(b, 0, { dy: topA - y(b) });
     await waitFor(async () =>
-      expect((await plan(host)).rows).toEqual({ a: 0, b: 0, c: 1 }),
+      expect((await plan(host)).rows).toEqual({ b: 0, a: 1, c: 2 }),
     );
     expect((await plan(host)).rev).toBe(2);
     expect(host.updateTask).not.toHaveBeenCalled();
-    await waitFor(() => expect(y(shape("bar", "b"))).toBe(y(a)));
+    await waitFor(() => expect(y(shape("bar", "b"))).toBe(topA));
   });
 
   it("keeps the row when the task is dragged over the header", async () => {
@@ -219,7 +236,7 @@ describe("rows and lanes", () => {
     expect((await plan(host)).rev).toBe(0);
   });
 
-  it("holds a task out of a row where it would overlap", async () => {
+  it("reorders overlapping top-level tasks without sharing a row", async () => {
     const host = fakeHost({
       tasks: [
         task("a", "2026-12-14", "2026-12-16"),
@@ -228,9 +245,10 @@ describe("rows and lanes", () => {
     });
     await openGantt("a");
     const [a, b] = [shape("bar", "a"), shape("bar", "b")];
-    dragBy(b, 0, { dy: y(a) - y(b), keep: true });
-    fireEvent.pointerUp(timeline());
-    expect((await plan(host)).rev).toBe(0);
+    dragBy(b, 0, { dy: y(a) - y(b) });
+    await waitFor(async () =>
+      expect((await plan(host)).rows).toEqual({ b: 0, a: 1 }),
+    );
   });
 
   it("moves a task into a Sprint, into its empty row", async () => {
@@ -267,6 +285,121 @@ describe("rows and lanes", () => {
     dragBy(shape("bar", "k1"), 0, { dy: 24 });
     await waitFor(async () =>
       expect((await plan(host)).lanes).toEqual({ k1: 1, k2: 0 }),
+    );
+  });
+
+  it("adds the spare lane to the box only once a sub-task is dragged", async () => {
+    fakeHost({
+      tasks: [
+        task("parent", "2026-12-14", "2026-12-24"),
+        task("k1", "2026-12-15", "2026-12-16"),
+      ],
+      relations: [subtask("parent", "k1")],
+    });
+    await openGantt("parent");
+    const height = () => Number(shape("box", "parent").getAttribute("height"));
+    const before = height();
+    // A press that does not move, like the clicks of a double-click.
+    fireEvent.pointerDown(shape("bar", "k1"), { button: 0, pointerId: 1 });
+    expect(height()).toBe(before);
+    fireEvent.pointerUp(timeline(), { pointerId: 1 });
+    select(shape("bar", "k1"));
+    expect(height()).toBe(before);
+    dragBy(shape("bar", "k1"), 0, { dy: 24, keep: true });
+    expect(height()).toBe(before + 24);
+    fireEvent.pointerCancel(timeline(), { pointerId: 1 });
+    expect(height()).toBe(before);
+  });
+
+  it("drags a task into a box on the timeline and pulls it back out, highlighting when blocked", async () => {
+    const host = fakeHost({
+      tasks: [
+        task("parent", "2026-12-14", "2026-12-25"),
+        task("k1", "2026-12-15", "2026-12-16"),
+        task("q", "2026-12-18", "2026-12-18"),
+        task("late", "2026-12-29", "2026-12-30"),
+      ],
+      relations: [subtask("parent", "k1")],
+      kinds: { parent: "テーマ", q: "一時タスク" },
+    });
+    await openGantt("parent");
+    // late does not fit inside parent: held back and parent highlights.
+    const k1Y = y(shape("bar", "k1"));
+    dragBy(shape("bar", "late"), 0, {
+      dy: k1Y - y(shape("bar", "late")),
+      keep: true,
+    });
+    expect(shape("box", "parent").getAttribute("class")).toContain("ksg-hit");
+    fireEvent.pointerUp(timeline());
+    // q fits beside k1 in lane 0 of parent.
+    dragBy(shape("bar", "q"), 0, { dy: k1Y - y(shape("bar", "q")) });
+    await waitFor(() =>
+      expect(host.relations).toContainEqual(subtask("parent", "q")),
+    );
+    expect(host.kinds.get("q")).toBe("テーマ");
+    // Drag k1 out below parent's box onto a row of its own.
+    const outY =
+      y(shape("box", "parent")) +
+      Number(shape("box", "parent").getAttribute("height")) +
+      36;
+    dragBy(shape("bar", "k1"), 0, { dy: outY - y(shape("bar", "k1")) });
+    await waitFor(() =>
+      expect(host.relations).not.toContainEqual(subtask("parent", "k1")),
+    );
+  });
+
+  it("drags grips in the left column to reorder, reparent, unparent and cancel", async () => {
+    const host = fakeHost({
+      tasks: [
+        task("parent", "2026-12-14", "2026-12-25"),
+        task("k1", "2026-12-15", "2026-12-16"),
+        task("q", "2026-12-18", "2026-12-18"),
+        task("late", "2026-12-29", "2026-12-30"),
+      ],
+      relations: [subtask("parent", "k1")],
+    });
+    await openGantt("parent");
+    const left = document.querySelector(".ksg-left") as HTMLElement;
+    const dragGrip = (
+      name: string,
+      toY: number,
+      opts?: { cancel?: boolean; button?: number },
+    ) => {
+      const grip = screen.getByRole("button", { name: `Move ${name}` });
+      fireEvent.pointerDown(grip, { button: opts?.button ?? 0, pointerId: 1 });
+      fireEvent.pointerMove(left, { clientY: toY, pointerId: 1 });
+      if (opts?.cancel) fireEvent.pointerCancel(left, { pointerId: 1 });
+      else fireEvent.pointerUp(left, { pointerId: 1 });
+    };
+    // Stray move with nothing dragged, right-click, cancel, and no-op drop are ignored.
+    fireEvent.pointerMove(left, { clientY: 60 });
+    dragGrip("q", 55, { button: 2 });
+    dragGrip("q", 46, { cancel: true });
+    dragGrip("parent", 46);
+    expect(host.relations).toEqual([subtask("parent", "k1")]);
+    expect(document.querySelector(".ksg-drop-line")).toBeNull();
+
+    // Drag late onto parent's middle: blocked by dates, highlights parent.
+    dragGrip("late", 55);
+    expect(shape("box", "parent").getAttribute("class")).toContain("ksg-hit");
+    expect(host.relations).toEqual([subtask("parent", "k1")]);
+
+    // Drag q onto parent's middle (y=55): shows drop-into and nests q under parent.
+    const qGrip = screen.getByRole("button", { name: "Move q" });
+    fireEvent.pointerDown(qGrip, { button: 0, pointerId: 1 });
+    fireEvent.pointerMove(left, { clientY: 55, pointerId: 1 });
+    expect(document.querySelector(".ksg-drop-into")).not.toBeNull();
+    fireEvent.pointerMove(left, { clientY: 46, pointerId: 1 });
+    expect(document.querySelector(".ksg-drop-line")).not.toBeNull();
+    fireEvent.pointerMove(left, { clientY: 55, pointerId: 1 });
+    fireEvent.pointerUp(left, { pointerId: 1 });
+    await waitFor(() =>
+      expect(host.relations).toContainEqual(subtask("parent", "q")),
+    );
+    // parent is already expanded by default: drag k1 out above parent (y=46).
+    dragGrip("k1", 46);
+    await waitFor(() =>
+      expect(host.relations).toEqual([subtask("parent", "q")]),
     );
   });
 });
@@ -315,7 +448,9 @@ describe("Sprint dates", () => {
         "Someone changed the plan first. Showing the latest.",
       ),
     );
-    expect(await screen.findByText("Other")).toBeTruthy();
+    expect(
+      (await screen.findAllByRole("button", { name: "Other" })).length,
+    ).toBeGreaterThan(0);
   });
 
   it("says so when the Sprint could not be saved", async () => {
@@ -392,7 +527,7 @@ describe("selecting, opening and keys", () => {
     key("ArrowDown");
     key("ArrowUp");
     await waitFor(async () =>
-      expect((await plan(host)).rows).toEqual({ a: 0, b: 0 }),
+      expect((await plan(host)).rows).toEqual({ a: 0, b: 1 }),
     );
     expect((await plan(host)).rev).toBe(2);
   });

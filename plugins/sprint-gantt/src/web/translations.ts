@@ -2,6 +2,7 @@ import type { Translations } from "@kaneo/plugin-sdk/web";
 
 const enUS = {
   view: { title: "Sprint gantt" },
+  weekdays: "Su,Mo,Tu,We,Th,Fr,Sa",
   scale: { day: "Day", week: "Week", month: "Month", quarter: "Quarter" },
   toolbar: {
     scale: "Scale",
@@ -22,6 +23,7 @@ const enUS = {
     confirmRemove: "Delete Sprint, keep its tasks",
   },
   columns: { name: "Name", assignee: "Assignee", workdays: "Days" },
+  left: { move: "Move {{name}}" },
   kind: { theme: "Theme", adhoc: "Ad hoc", other: "Task" },
   create: {
     title: "New task",
@@ -29,19 +31,34 @@ const enUS = {
     where: "Put in",
     noSprint: "No Sprint",
     under: "Sub-task of {{title}}",
+    kind: "種別",
     work: "作業",
     workdays: "Working days",
+    daysUnit: "d",
     assignee: "Assignee",
-    submit: "Create",
+    submit: "Add",
   },
-  colors: { title: "Colours", work: "作業", people: "People" },
+  delete: {
+    selected: "Delete selected",
+    confirm: "Confirm delete",
+    confirmWithKids: "Delete, keep sub-tasks",
+  },
+  colors: {
+    title: "Colours",
+    work: "作業",
+    people: "People",
+    ownerLine: "Left edge = assignee",
+  },
   common: { cancel: "Cancel", close: "Close", save: "Save" },
   history: {
     title: "History",
+    latest: "Latest",
     versions: "Versions",
     changes: "Changes",
     versionName: "Version name",
     restoreTask: "Restore these dates",
+    restoreParent: "Put back under the earlier parent",
+    topLevel: "(top level)",
     restoreAll: "Restore this version",
     leave: "Back to now",
     plan: {
@@ -87,6 +104,7 @@ const enUS = {
 
 const jaJP: typeof enUS = {
   view: { title: "スプリントガント" },
+  weekdays: "日,月,火,水,木,金,土",
   scale: { day: "日", week: "週", month: "月", quarter: "四半期" },
   toolbar: {
     scale: "表示単位",
@@ -107,6 +125,7 @@ const jaJP: typeof enUS = {
     confirmRemove: "削除する（タスクは残す）",
   },
   columns: { name: "名称", assignee: "担当", workdays: "工数" },
+  left: { move: "{{name}} を移動" },
   kind: { theme: "テーマ", adhoc: "一時タスク", other: "タスク" },
   create: {
     title: "新しいタスク",
@@ -114,19 +133,34 @@ const jaJP: typeof enUS = {
     where: "配置先",
     noSprint: "スプリントなし",
     under: "{{title}} の子タスク",
+    kind: "種別",
     work: "作業",
     workdays: "工数（稼働日）",
+    daysUnit: "日",
     assignee: "担当",
-    submit: "作成",
+    submit: "追加",
   },
-  colors: { title: "色", work: "作業", people: "担当者" },
+  delete: {
+    selected: "選択を削除",
+    confirm: "削除する",
+    confirmWithKids: "削除する（子タスクは残る）",
+  },
+  colors: {
+    title: "色",
+    work: "作業",
+    people: "担当者",
+    ownerLine: "左の太線 = 担当者",
+  },
   common: { cancel: "キャンセル", close: "閉じる", save: "保存" },
   history: {
     title: "履歴",
+    latest: "最新",
     versions: "バージョン",
     changes: "変更",
     versionName: "バージョン名",
     restoreTask: "この日付に戻す",
+    restoreParent: "元の親タスクに戻す",
+    topLevel: "（トップ）",
     restoreAll: "このバージョンに戻す",
     leave: "現在に戻る",
     plan: {
@@ -172,6 +206,7 @@ const jaJP: typeof enUS = {
 
 const zhCN: typeof enUS = {
   view: { title: "Sprint 甘特" },
+  weekdays: "日,一,二,三,四,五,六",
   scale: { day: "日", week: "周", month: "月", quarter: "季度" },
   toolbar: {
     scale: "刻度",
@@ -192,6 +227,7 @@ const zhCN: typeof enUS = {
     confirmRemove: "删除（保留任务）",
   },
   columns: { name: "名称", assignee: "负责人", workdays: "工数" },
+  left: { move: "移动 {{name}}" },
   kind: { theme: "テーマ", adhoc: "一時タスク", other: "任务" },
   create: {
     title: "新建任务",
@@ -199,19 +235,34 @@ const zhCN: typeof enUS = {
     where: "放到",
     noSprint: "不属于 Sprint",
     under: "{{title}} 的子任务",
+    kind: "種別",
     work: "作業",
     workdays: "工数（稼働日）",
+    daysUnit: "天",
     assignee: "负责人",
-    submit: "创建",
+    submit: "添加",
   },
-  colors: { title: "颜色", work: "作業", people: "成员" },
+  delete: {
+    selected: "删除选中",
+    confirm: "确认删除",
+    confirmWithKids: "删除（保留子任务）",
+  },
+  colors: {
+    title: "颜色",
+    work: "作業",
+    people: "成员",
+    ownerLine: "左侧粗线 = 负责人",
+  },
   common: { cancel: "取消", close: "关闭", save: "保存" },
   history: {
     title: "历史",
+    latest: "最新",
     versions: "版本",
     changes: "变更",
     versionName: "版本名称",
     restoreTask: "恢复到这个日期",
+    restoreParent: "放回原来的父 task",
+    topLevel: "（顶层）",
     restoreAll: "恢复这个版本",
     leave: "回到现在",
     plan: {

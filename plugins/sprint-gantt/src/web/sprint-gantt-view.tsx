@@ -6,23 +6,33 @@ import {
 } from "@kaneo/plugin-sdk/web";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { dayFromYmd, partsOf, today, ymdFromDay } from "../shared/day.js";
-import type { Version } from "../shared/history.js";
+import type { ParentChange, Version } from "../shared/history.js";
 import { type Hide, makeCalendar } from "./calendar.js";
 import { personColor, workColor } from "./colors.js";
 import { ColorsDialog } from "./colors-dialog.js";
-import { CreateDialog, type NewTask } from "./create-dialog.js";
-import { outOfBounds, overflowingBoxes } from "./edit.js";
+import { CreateBar, type NewTask } from "./create-bar.js";
+import { locate, outOfBounds, overflowingBoxes } from "./edit.js";
 import { HistoryDialog } from "./history-dialog.js";
 import {
   describeChanges,
+  describeParents,
   type RestoreTarget,
   snapshotOf,
+  versionParentChanges,
+  versionRelations,
   versionTasks,
 } from "./history-changes.js";
 import { JP_HOLIDAYS } from "./jp-holidays.js";
 import { layoutRows } from "./layout.js";
 import { LeftColumn } from "./left-column.js";
-import { allBars, arrangementOf, buildModel, type Model } from "./model.js";
+import {
+  allBars,
+  allItems,
+  arrangementOf,
+  buildModel,
+  type Model,
+  parentsOf,
+} from "./model.js";
 import { placeNew } from "./place-new.js";
 import { pullBack } from "./pull-back.js";
 import { buildScale, PX_PER_DAY, rangeFor, type ViewScale } from "./scale.js";
@@ -33,16 +43,17 @@ import { type Kind, type Look, Timeline } from "./timeline.js";
 import { Toolbar } from "./toolbar.js";
 import { useColorApi } from "./use-color-api.js";
 import { useCreateTask } from "./use-create-task.js";
+import { useDeleteTask } from "./use-delete-task.js";
 import { useGanttData } from "./use-gantt-data.js";
-import { useHistoryApi, useVersion } from "./use-history-api.js";
+import { useHistoryApi, useVersion, useVersions } from "./use-history-api.js";
 import { useLocalSetting } from "./use-local-setting.js";
+import { useParentWriter } from "./use-parent-writer.js";
 import { usePlanApi } from "./use-plan-api.js";
 import { useTaskWriter } from "./use-task-writer.js";
 import { useTimelineEdit } from "./use-timeline-edit.js";
 
 type Dialog =
   | { type: "sprint"; sprintId: string | null }
-  | { type: "create" }
   | { type: "history" }
   | { type: "statusGroups" }
   | { type: "colors" }
@@ -70,7 +81,9 @@ export function SprintGanttView({ workspaceId, projectId }: ProjectViewProps) {
   const planApi = usePlanApi(projectId);
   const historyApi = useHistoryApi(projectId);
   const writeTasks = useTaskWriter(projectId);
+  const writeParents = useParentWriter(projectId);
   const createTask = useCreateTask(projectId);
+  const deleteTask = useDeleteTask(projectId);
   const saveColors = useColorApi(workspaceId);
 
   const user = useCurrentUser();
@@ -81,12 +94,14 @@ export function SprintGanttView({ workspaceId, projectId }: ProjectViewProps) {
     weekends: true,
     holidays: true,
   });
+  // Folded Sprints, and tasks whose sub-tasks the left column hides (both start open).
   const [collapsedList, setCollapsed] = useLocalSetting<string[]>(
     setting("collapsed"),
     [],
   );
   const [dialog, setDialog] = useState<Dialog>(null);
   const [pastId, setPastId] = useState<string | null>(null);
+  const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
   const canvas = useRef<HTMLDivElement>(null);
   const past = useVersion(projectId, pastId);
 
@@ -127,7 +142,7 @@ export function SprintGanttView({ workspaceId, projectId }: ProjectViewProps) {
       past.data
         ? buildModel({
             tasks: versionTasks(past.data, data.allTasks, projectId),
-            relations: data.relations,
+            relations: versionRelations(past.data, data.relations),
             plan: past.data.plan,
             statusOf,
             workOf,
@@ -135,6 +150,8 @@ export function SprintGanttView({ workspaceId, projectId }: ProjectViewProps) {
         : null,
     [past.data, data.allTasks, data.relations, projectId, statusOf, workOf],
   );
+  const versions = useVersions(projectId, Boolean(live));
+  const versionList = versions.data ?? [];
   const showingPast = pastId !== null;
   const model = showingPast ? pastModel : live;
   // Only admins change the plan in the gantt (DESIGN.md).
@@ -155,6 +172,8 @@ export function SprintGanttView({ workspaceId, projectId }: ProjectViewProps) {
     const writes: Promise<boolean>[] = dated.length
       ? [writeTasks("drag", dated)]
       : [];
+    const moved = describeParents(before, after);
+    if (moved.length) writes.push(moveParents(moved));
     for (const frame of after.frames) {
       const old = before.frames.find((f) => f.id === frame.id);
       if (old && (old.start !== frame.start || old.end !== frame.end)) {
@@ -219,11 +238,18 @@ export function SprintGanttView({ workspaceId, projectId }: ProjectViewProps) {
     if (!live || !data.canEdit || data.isLoading || snapshotSent.current)
       return;
     snapshotSent.current = true;
-    void historyApi.saveDaily(snapshotOf(live)).catch(() => undefined);
+    void historyApi
+      .saveDaily(snapshotOf(live), Object.fromEntries(parentsOf(live)))
+      .catch(() => undefined);
   }, [live, data.canEdit, data.isLoading, historyApi]);
 
   // Today's dates of every dated task, to compare versions against.
   const current = useMemo(() => (live ? snapshotOf(live) : {}), [live]);
+  const liveItems = useMemo(() => (live ? allItems(live) : []), [live]);
+  const liveParents = useMemo(
+    () => (live ? parentsOf(live) : new Map<string, string>()),
+    [live],
+  );
 
   // Tasks of the version shown whose dates differ from today's. Tasks deleted
   // since then cannot be put back.
@@ -259,6 +285,35 @@ export function SprintGanttView({ workspaceId, projectId }: ProjectViewProps) {
   const nameOf = (userId: string | null) =>
     userId ? (data.members.get(userId) ?? "") : "";
 
+  const moveParents = (changes: ParentChange[]) =>
+    writeParents(changes, {
+      relations: data.relations,
+      kindFieldId: data.kindFieldId,
+      kinds: data.kinds,
+    });
+  // Puts a task back under the parent it had before a logged move, keeping two
+  // task levels and no cycle (a task with sub-tasks stays on top).
+  const restoreParent = (change: ParentChange) => {
+    const now = liveParents.get(change.id);
+    const to = change.from;
+    if (now === to?.id) return;
+    if (
+      to &&
+      (to.id === change.id ||
+        !liveItems.some((i) => i.id === to.id) ||
+        [...liveParents.values()].includes(change.id))
+    )
+      return;
+    void moveParents([
+      {
+        id: change.id,
+        title: change.title,
+        from: now ? { id: now, title: titleOf(now, "") } : null,
+        to,
+      },
+    ]);
+  };
+
   const restore = (targets: RestoreTarget[]) => {
     const changes = targets.flatMap(({ id, title, to }) => {
       const from = current[id];
@@ -268,7 +323,7 @@ export function SprintGanttView({ workspaceId, projectId }: ProjectViewProps) {
     });
     return writeTasks("restore", changes);
   };
-  const restoreAll = (version: Version) => async () => {
+  const restoreAll = (version: Version, currentLive: Model) => async () => {
     await restore(
       Object.entries(version.tasks).map(([id, s]) => ({
         id,
@@ -276,13 +331,17 @@ export function SprintGanttView({ workspaceId, projectId }: ProjectViewProps) {
         to: datesOf(s),
       })),
     );
+    const parentMoves = versionParentChanges(version, currentLive);
+    if (parentMoves.length) await moveParents(parentMoves);
     if (await planApi.restorePlan(version.id)) setPastId(null);
   };
 
   const create = async (model: Model, task: NewTask) => {
     const place = placeNew(model, task.where, task.workdays, now, calendar);
-    const parentKind =
-      task.where.kind === "kid" ? data.kinds.get(task.where.parentId) : null;
+    const taskKind =
+      task.where.kind === "kid"
+        ? data.kinds.get(task.where.parentId)
+        : task.kind;
     return createTask({
       title: task.title,
       start: place.start,
@@ -295,7 +354,7 @@ export function SprintGanttView({ workspaceId, projectId }: ProjectViewProps) {
         "to-do",
       assigneeId: task.assigneeId,
       fields: [
-        { fieldId: data.kindFieldId, value: parentKind },
+        { fieldId: data.kindFieldId, value: taskKind },
         { fieldId: data.work.fieldId, value: task.work },
       ],
     });
@@ -319,6 +378,22 @@ export function SprintGanttView({ workspaceId, projectId }: ProjectViewProps) {
     live?.frames.find((f) => f.start <= now && now <= f.end) ??
     live?.frames[0] ??
     null;
+  const saveVersion = live
+    ? (name: string) =>
+        historyApi.saveNamed(
+          name,
+          snapshotOf(live),
+          Object.fromEntries(parentsOf(live)),
+        )
+    : null;
+  const selected =
+    editable && live && edit.selectedId
+      ? locate(live, { kind: "item", id: edit.selectedId })
+      : null;
+  const selectedHasKids =
+    selected?.kind === "item" && selected.item.kids.length > 0;
+  const activeLive = editable && !data.isLoading ? live : null;
+  const confirmingDelete = confirmDelete === edit.selectedId;
 
   return (
     <section className="ksg-view">
@@ -328,7 +403,6 @@ export function SprintGanttView({ workspaceId, projectId }: ProjectViewProps) {
         hide={hide}
         onHide={setHide}
         onScroll={scrollTo}
-        onAddTask={editable ? () => setDialog({ type: "create" }) : null}
         onAddSprint={
           editable ? () => setDialog({ type: "sprint", sprintId: null }) : null
         }
@@ -342,7 +416,14 @@ export function SprintGanttView({ workspaceId, projectId }: ProjectViewProps) {
                 )
             : null
         }
-        onHistory={() => setDialog({ type: "history" })}
+        versions={versionList}
+        versionId={pastId}
+        onSelectVersion={setPastId}
+        onSaveVersion={editable ? saveVersion : null}
+        onHistory={() => {
+          void versions.refetch();
+          setDialog({ type: "history" });
+        }}
         onStatusGroups={
           editable ? () => setDialog({ type: "statusGroups" }) : null
         }
@@ -353,19 +434,83 @@ export function SprintGanttView({ workspaceId, projectId }: ProjectViewProps) {
                 name:
                   past.data?.name ?? past.data?.id.replace("daily-", "") ?? "…",
                 onRestoreAll:
-                  data.canAdmin && past.data ? restoreAll(past.data) : null,
+                  data.canAdmin && past.data && live
+                    ? restoreAll(past.data, live)
+                    : null,
                 onLeave: () => setPastId(null),
               }
             : null
         }
         t={t}
       />
+      {activeLive && (
+        <CreateBar
+          model={activeLive}
+          kindOptions={data.kindOptions}
+          workOptions={data.work.options}
+          members={data.members}
+          sprintId={running?.id ?? null}
+          onCreate={(task) => create(activeLive, task)}
+          t={t}
+        />
+      )}
+      {(data.work.options.length > 0 || activeLive) && (
+        <div className="ksg-subbar">
+          {data.work.options.length > 0 && (
+            <div className="ksg-legend">
+              {data.work.options.map((option) => (
+                <span key={option}>
+                  <i
+                    style={{
+                      background: workColor(
+                        option,
+                        data.work.options,
+                        workColors,
+                      ),
+                    }}
+                  />
+                  {option}
+                </span>
+              ))}
+              <span>{t("colors.ownerLine")}</span>
+            </div>
+          )}
+          <span className="ksg-spacer" />
+          {selected && (
+            <button
+              type="button"
+              className={`ksg-button${confirmingDelete ? " ksg-button--danger" : ""}`}
+              onClick={() => {
+                const id = edit.selectedId as string;
+                if (!confirmingDelete) {
+                  setConfirmDelete(id);
+                  return;
+                }
+                void deleteTask(id).then((ok) => {
+                  setConfirmDelete(null);
+                  if (ok) edit.clearSelection();
+                });
+              }}
+            >
+              {confirmingDelete
+                ? t(
+                    selectedHasKids
+                      ? "delete.confirmWithKids"
+                      : "delete.confirm",
+                  )
+                : t("delete.selected")}
+            </button>
+          )}
+        </div>
+      )}
       {layout && shown && !data.isLoading && (
         <div className="ksg-body">
           <LeftColumn
             layout={layout}
             workdays={look.workdays}
-            onToggleSprint={(id) => setCollapsed(toggled(collapsedList, id))}
+            collapsed={collapsed}
+            onToggle={(id) => setCollapsed(toggled(collapsedList, id))}
+            onMove={editable ? edit.moveTo : null}
             onOpenTask={openTask}
             onEditSprint={
               editable
@@ -393,21 +538,11 @@ export function SprintGanttView({ workspaceId, projectId }: ProjectViewProps) {
               selectedId={edit.selectedId}
               editable={editable}
               label={t("view.title")}
+              weekdays={t("weekdays").split(",")}
               handlers={edit.handlers}
             />
           </div>
         </div>
-      )}
-      {dialog?.type === "create" && live && (
-        <CreateDialog
-          model={live}
-          workOptions={data.work.options}
-          members={data.members}
-          sprintId={running?.id ?? null}
-          onCreate={(task) => create(live, task)}
-          onClose={() => setDialog(null)}
-          t={t}
-        />
       )}
       {dialog?.type === "sprint" && (
         <SprintDialog
@@ -448,6 +583,7 @@ export function SprintGanttView({ workspaceId, projectId }: ProjectViewProps) {
       {dialog?.type === "history" && (
         <HistoryDialog
           projectId={projectId}
+          versions={versionList}
           canEdit={data.canAdmin}
           titleOf={titleOf}
           nameOf={nameOf}
@@ -455,12 +591,9 @@ export function SprintGanttView({ workspaceId, projectId }: ProjectViewProps) {
             setPastId(id);
             setDialog(null);
           }}
-          onSaveVersion={
-            data.canAdmin && live
-              ? (name) => historyApi.saveNamed(name, snapshotOf(live))
-              : null
-          }
+          onSaveVersion={data.canAdmin ? saveVersion : null}
           onRestoreChange={(target) => void restore([target])}
+          onRestoreParent={restoreParent}
           onClose={() => setDialog(null)}
           t={t}
         />
