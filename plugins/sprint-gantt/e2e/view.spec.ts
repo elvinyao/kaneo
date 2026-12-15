@@ -2,7 +2,7 @@ import { expect, test } from "./fixtures.js";
 
 // DESIGN.md「甘特视图」: rows, colours, scales and each person's view settings.
 test.describe("the view", () => {
-  test("starts in Week with rows folded and keeps each person's choices", async ({
+  test("starts in Week and keeps each person's choices", async ({
     kaneo,
     project,
     open,
@@ -12,7 +12,7 @@ test.describe("the view", () => {
       start: "2026-12-14",
       end: "2026-12-25",
     });
-    await kaneo.task(project, {
+    const kid = await kaneo.task(project, {
       title: "Kid",
       start: "2026-12-16",
       end: "2026-12-18",
@@ -28,12 +28,9 @@ test.describe("the view", () => {
     await expect(
       scale.getByRole("button", { name: "Week", exact: true }),
     ).toHaveAttribute("aria-pressed", "true");
-    await expect(page.locator(".ksg-left-kid")).toHaveCount(0);
+    // Sub-tasks always show inside their parent's box.
+    await expect(gantt.bar(kid)).toBeVisible();
 
-    await page
-      .getByRole("button", { name: "Parent", exact: true, expanded: false })
-      .click();
-    await expect(page.locator(".ksg-left-kid")).toHaveCount(1);
     await gantt.scale("Day");
     await page
       .getByRole("button", { name: "Sprint 1", exact: true, expanded: true })
@@ -44,17 +41,10 @@ test.describe("the view", () => {
     await expect(
       scale.getByRole("button", { name: "Day", exact: true }),
     ).toHaveAttribute("aria-pressed", "true");
-    await expect(
-      page.getByRole("button", {
-        name: "Sprint 1",
-        exact: true,
-        expanded: false,
-      }),
-    ).toBeVisible();
     await page
       .getByRole("button", { name: "Sprint 1", exact: true, expanded: false })
       .click();
-    await expect(page.locator(".ksg-left-kid")).toHaveCount(1);
+    await expect(gantt.bar(kid)).toBeVisible();
 
     // Someone else still gets the defaults.
     const other = await open("owner");
@@ -63,10 +53,9 @@ test.describe("the view", () => {
         .getByRole("group", { name: "Scale", exact: true })
         .getByRole("button", { name: "Week", exact: true }),
     ).toHaveAttribute("aria-pressed", "true");
-    await expect(other.page.locator(".ksg-left-kid")).toHaveCount(0);
   });
 
-  test("colours bars by status and marks late ones", async ({
+  test("marks done, canceled and late tasks over their 作業 colour", async ({
     kaneo,
     project,
     open,
@@ -92,8 +81,10 @@ test.describe("the view", () => {
       gantt.page.locator(".ksg-bar", { has: gantt.bar(id) });
     await expect(bar(late)).toHaveClass(/ksg-bar--late/);
     await expect(bar(finished)).toHaveClass(/ksg-bar--done/);
-    await expect(bar(going)).toHaveClass(/ksg-bar--doing/);
-    await expect(bar(waiting)).toHaveClass(/ksg-bar--todo/);
+    await expect(bar(going)).toHaveClass(/ksg-bar--open/);
+    await expect(bar(waiting)).toHaveClass(/ksg-bar--open/);
+    // No 作業 set: gray.
+    await expect(gantt.bar(going)).toHaveAttribute("fill", "#9ca3af");
     // Overlapping sub-tasks stack in lanes inside one row.
     const a = await gantt.bar(late).boundingBox();
     const b = await gantt.bar(finished).boundingBox();
@@ -117,7 +108,7 @@ test.describe("the view", () => {
     }
   });
 
-  test("hides weekends only in Day view, leaving a marker", async ({
+  test("hides weekends and holidays only in Day view, leaving a marker", async ({
     kaneo,
     project,
     open,
@@ -129,28 +120,29 @@ test.describe("the view", () => {
     });
     const gantt = await open("member");
     const page = gantt.page;
-    const hide = page.getByRole("checkbox", {
-      name: "Hide weekends and holidays",
+    const weekends = page.getByRole("checkbox", {
+      name: "Hide weekends",
       exact: true,
     });
-    await expect(hide).toHaveCount(0);
+    await expect(weekends).toHaveCount(0);
 
     // Day view starts with them hidden: a dashed marker where they were.
     await gantt.scale("Day");
-    await expect(hide).toBeChecked();
+    await expect(weekends).toBeChecked();
+    await expect(
+      page.getByRole("checkbox", { name: "Hide holidays", exact: true }),
+    ).toBeChecked();
     await expect(page.locator(".ksg-weekend")).toHaveCount(0);
     await expect(page.locator(".ksg-gap").first()).toBeAttached();
-    await hide.uncheck();
+    await weekends.uncheck();
     await expect(page.locator(".ksg-weekend").first()).toBeVisible();
-    await expect(page.locator(".ksg-gap")).toHaveCount(0);
-    await hide.check();
 
     await gantt.scale("Week");
-    await expect(hide).toHaveCount(0);
+    await expect(weekends).toHaveCount(0);
     await expect(page.locator(".ksg-gap")).toHaveCount(0);
   });
 
-  test("pages back and forth and returns to today", async ({
+  test("opens on today and scrolls a screen at a time", async ({
     kaneo,
     project,
     open,
@@ -162,13 +154,11 @@ test.describe("the view", () => {
     });
     const gantt = await open("member");
     const today = gantt.page.locator(".ksg-today");
+    await expect(today).toBeInViewport();
     await gantt.button("Next").click();
     await gantt.button("Next").click();
-    await expect(today).toHaveCount(0);
+    await expect(today).not.toBeInViewport();
     await gantt.button("Today").click();
-    await expect(today).toHaveCount(1);
-    await gantt.button("Previous").click();
-    await gantt.button("Previous").click();
-    await expect(today).toHaveCount(0);
+    await expect(today).toBeInViewport();
   });
 });

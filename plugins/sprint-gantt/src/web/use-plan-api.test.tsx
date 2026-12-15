@@ -10,18 +10,23 @@ describe("usePlanApi", () => {
     const host = fakeHost();
     const { client, wrapper } = queryWrapper();
     const { result } = renderHook(() => usePlanApi(PROJECT), { wrapper });
-    expect(await result.current.setOrder(["a", "b"])).toBe(true);
+    const arrangement = { membership: {}, rows: { a: 1, b: 0 }, lanes: {} };
+    expect(await result.current.setArrangement(arrangement)).toBe(true);
     await waitFor(() =>
       expect(client.getQueryData(planKey(PROJECT))).toMatchObject({
         rev: 1,
-        order: ["a", "b"],
+        rows: { a: 1, b: 0 },
       }),
     );
+    expect(await result.current.setWorkColors({ 調査: "#123456" })).toBe(true);
     const saved = await host.server.call(
       "viewer",
       "GET",
       `/projects/${PROJECT}/plan`,
     );
-    expect(saved.body.order).toEqual(["a", "b"]);
+    expect(saved.body).toMatchObject({
+      rows: { a: 1, b: 0 },
+      workColors: { 調査: "#123456" },
+    });
   });
 });

@@ -65,6 +65,7 @@ if (!firstTask) throw new Error("no task found in the project");
 const plugin = "/plugins/sprint-gantt";
 const project = `${plugin}/projects/${projectId}`;
 const holidays = `${plugin}/workspaces/${workspaceId}/holidays`;
+const colors = `${plugin}/workspaces/${workspaceId}/colors`;
 
 // Who may call each route: "read" (any member), "edit" (task update
 // permission) or "admin" (workspace owner or admin).
@@ -73,16 +74,19 @@ const routes = [
   ["read history days", "GET", `${project}/history`, "read"],
   ["read versions", "GET", `${project}/versions`, "read"],
   ["read holidays", "GET", holidays, "read"],
-  ["create Sprint", "POST", `${project}/sprints`, "edit"],
-  ["change Sprint", "PUT", `${project}/sprints/none`, "edit"],
-  ["delete Sprint", "DELETE", `${project}/sprints/none`, "edit"],
-  ["move to a Sprint", "PUT", `${project}/membership/${firstTask}`, "edit"],
-  ["set row order", "PUT", `${project}/order`, "edit"],
+  ["read personal colours", "GET", colors, "read"],
+  ["set own colour", "PUT", `${colors}/me`, "read"],
   ["log task dates", "POST", `${project}/history`, "edit"],
   ["save daily snapshot", "PUT", `${project}/versions/daily`, "edit"],
-  ["save named version", "POST", `${project}/versions`, "edit"],
+  ["create Sprint", "POST", `${project}/sprints`, "admin"],
+  ["change Sprint", "PUT", `${project}/sprints/none`, "admin"],
+  ["delete Sprint", "DELETE", `${project}/sprints/none`, "admin"],
+  ["place tasks in Sprints and rows", "PUT", `${project}/arrangement`, "admin"],
+  ["save named version", "POST", `${project}/versions`, "admin"],
   ["set status colours", "PUT", `${project}/status-groups`, "admin"],
+  ["set work colours", "PUT", `${project}/work-colors`, "admin"],
   ["restore whole version", "POST", `${project}/plan/restore`, "admin"],
+  ["set someone's colour", "PUT", `${colors}/someone`, "admin"],
   ["upload statutory holidays", "PUT", `${holidays}/statutory`, "admin"],
   ["upload company holidays", "PUT", `${holidays}/company`, "admin"],
   [

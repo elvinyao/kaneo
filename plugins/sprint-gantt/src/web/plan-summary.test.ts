@@ -25,13 +25,16 @@ describe("planSummary", () => {
     ]);
   });
 
-  it("tells moves into Sprints from plain reordering", () => {
-    const a = { ...emptyPlan(), sprints: [s1], order: ["x", "y"] };
+  it("tells moves into Sprints from rows or lanes changing", () => {
+    const a = { ...emptyPlan(), sprints: [s1], rows: { x: 0, y: 1 } };
     expect(
-      planSummary(a, { ...a, membership: { x: "1" }, order: ["y", "x"] }),
+      planSummary(a, { ...a, membership: { x: "1" }, rows: { x: 1, y: 0 } }),
     ).toEqual([{ key: "moved", count: 1 }]);
-    expect(planSummary(a, { ...a, order: ["y", "x"] })).toEqual([
-      { key: "order" },
+    expect(planSummary(a, { ...a, rows: { x: 1, y: 0 } })).toEqual([
+      { key: "rows" },
+    ]);
+    expect(planSummary(a, { ...a, lanes: { k: 1 } })).toEqual([
+      { key: "rows" },
     ]);
   });
 });
@@ -43,5 +46,10 @@ describe("planSummary for status colours", () => {
       statusGroups: { review: "doing" as const },
     };
     expect(planSummary(emptyPlan(), after)).toEqual([{ key: "statusGroups" }]);
+  });
+
+  it("notes changed 作業 colours", () => {
+    const after = { ...emptyPlan(), workColors: { 調査: "#123456" } };
+    expect(planSummary(emptyPlan(), after)).toEqual([{ key: "workColors" }]);
   });
 });

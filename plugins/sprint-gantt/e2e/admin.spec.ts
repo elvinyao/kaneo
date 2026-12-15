@@ -24,7 +24,7 @@ test.describe("admin settings", () => {
 
     const owner = await open("owner");
     const bar = owner.page.locator(".ksg-bar", { has: owner.bar(kid) });
-    await expect(bar).toHaveClass(/ksg-bar--doing/);
+    await expect(bar).toHaveClass(/ksg-bar--open/);
     await owner.button("Status colours").click();
     const dialog = owner.page.getByRole("dialog", {
       name: "Status colours",

@@ -18,6 +18,9 @@ export function registerHistoryRoutes(kaneo: Kaneo) {
   const { routes, guard } = kaneo;
   const canRead = guard.project("projectId", { project: ["read"] });
   const canEdit = guard.project("projectId", { task: ["update"] });
+  const canAdmin = guard.project("projectId", {
+    workspace: ["manage_settings"],
+  });
   // Every route below sits under /projects/:projectId.
   type Ctx = Context<PluginEnv, "/projects/:projectId">;
   const history = (c: Ctx) =>
@@ -69,7 +72,7 @@ export function registerHistoryRoutes(kaneo: Kaneo) {
     return c.json({ created: meta !== null });
   });
 
-  routes.post("/projects/:projectId/versions", canEdit, async (c) => {
+  routes.post("/projects/:projectId/versions", canAdmin, async (c) => {
     const input = await parse(c, namedVersionInput);
     if (!input) return invalid(c);
     const plan = await planStore(kaneo, c.get("workspaceId"), null).read(

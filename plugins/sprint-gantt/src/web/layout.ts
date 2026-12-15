@@ -1,121 +1,154 @@
-import { assignLanes, type Lane } from "./lanes.js";
-import type { Bar, Frame, Item, Model } from "./model.js";
+import type { Frame, Item, Model } from "./model.js";
 
 export const HEADER_HEIGHT = 44;
 export const GROUP_ROW_HEIGHT = 28;
-export const LANE_HEIGHT = 20;
-// Strip at the top of a period box that moves the whole box.
-export const BOX_GRIP = 10;
-const KID_ROW_HEIGHT = 26;
-const EXPANDED_HEAD = 26;
-const MIN_ITEM_HEIGHT = 40;
-const BLANK_HEIGHT = 26;
+// A row holding only plain bars.
+export const ROW_HEIGHT = 32;
+export const BAR_HEIGHT = 20;
+// The top strip of a period box: owner dot, name and 工数. Dragging it (or
+// any empty part of the box) moves the whole box.
+export const BOX_HEAD = 18;
+export const LANE_HEIGHT = 24;
 const DIVIDER_HEIGHT = 12;
 const GROUP_GAP = 8;
 
-export type Row =
-  | { kind: "frame"; frame: Frame; collapsed: boolean; y: number; h: number }
-  | { kind: "divider"; y: number; h: number }
-  | {
-      kind: "item";
-      item: Item;
-      frame: Frame | null;
-      expanded: boolean;
-      // Sub-tasks drawn inside a closed row, each in its lane.
-      lanes: Lane[];
-      // The period box the row draws in; it spans the item's sub-task rows.
-      box: ItemBox;
-      y: number;
-      h: number;
-    }
-  | { kind: "kid"; kid: Bar; item: Item; box: ItemBox; y: number; h: number }
-  | { kind: "blank"; frame: Frame | null; y: number; h: number };
+// One row of a Sprint (or of the tasks below every Sprint).
+export type Band = { y: number; h: number; items: Item[] };
 
-export type FrameBox = { frame: Frame; top: number; bottom: number };
-export type ItemBox = {
-  item: Item;
+export type Group = {
   frame: Frame | null;
+  collapsed: boolean;
+  // The Sprint's own header row; none for the tasks below every Sprint.
+  headY: number | null;
+  bands: Band[];
   top: number;
   bottom: number;
 };
 
-type Options = {
-  expanded: ReadonlySet<string>;
-  collapsed: ReadonlySet<string>;
-  // Empty rows to drag new tasks into; only for people who may create.
-  blanks: boolean;
+// Where an item is drawn: a period box when it has sub-tasks, else a bar.
+export type Box = {
+  item: Item;
+  frame: Frame | null;
+  y: number;
+  h: number;
+  // Lanes drawn, one more than used while a sub-task is dragged in it.
+  lanes: number;
 };
 
-export function layoutRows(model: Model, options: Options) {
-  const rows: Row[] = [];
-  const frameBoxes: FrameBox[] = [];
-  const itemBoxes: ItemBox[] = [];
+export type Extras = {
+  // An empty row at the bottom of every group, to drag an item into. Always
+  // there for people who may edit, so nothing moves when a drag starts.
+  row: boolean;
+  // An empty lane at the bottom of this item's box, to drag a sub-task into.
+  laneOf: string | null;
+};
+export const NO_EXTRAS: Extras = { row: false, laneOf: null };
+
+const boxHeight = (lanes: number) => BOX_HEAD + lanes * LANE_HEIGHT + 4;
+
+export function layoutRows(
+  model: Model,
+  collapsed: ReadonlySet<string>,
+  extras: Extras = NO_EXTRAS,
+) {
+  const groups: Group[] = [];
+  const boxes: Box[] = [];
   let y = HEADER_HEIGHT;
 
-  const pushItem = (item: Item, frame: Frame | null) => {
-    const box: ItemBox = { item, frame, top: y, bottom: y };
-    itemBoxes.push(box);
-    const expanded = options.expanded.has(item.id) && item.kids.length > 0;
-    if (expanded) {
-      rows.push({
-        kind: "item",
-        item,
-        frame,
-        expanded,
-        lanes: [],
-        box,
-        y,
-        h: EXPANDED_HEAD,
+  const pushBands = (group: Group, items: Item[], rows: number) => {
+    const count = rows + (extras.row ? 1 : 0);
+    for (let row = 0; row < count; row++) {
+      const inRow = items.filter((i) => i.row === row);
+      const placed = inRow.map((item) => {
+        const lanes =
+          item.kids.length === 0
+            ? 0
+            : item.lanes + (extras.laneOf === item.id ? 1 : 0);
+        return { item, lanes };
       });
-      y += EXPANDED_HEAD;
-      for (const kid of item.kids) {
-        rows.push({ kind: "kid", kid, item, box, y, h: KID_ROW_HEIGHT });
-        y += KID_ROW_HEIGHT;
+      const h = Math.max(
+        ROW_HEIGHT,
+        ...placed.map((p) => (p.lanes ? boxHeight(p.lanes) + 6 : 0)),
+      );
+      for (const { item, lanes } of placed) {
+        boxes.push(
+          lanes
+            ? { item, frame: group.frame, y: y + 3, h: boxHeight(lanes), lanes }
+            : {
+                item,
+                frame: group.frame,
+                y: y + (ROW_HEIGHT - BAR_HEIGHT) / 2,
+                h: BAR_HEIGHT,
+                lanes: 0,
+              },
+        );
       }
-      y += 4;
-    } else {
-      const { lanes: kidLanes, count } = assignLanes(item.kids);
-      const lanes = item.kids.length > 0 ? count : 1;
-      const h = Math.max(MIN_ITEM_HEIGHT, BOX_GRIP + lanes * LANE_HEIGHT + 8);
-      rows.push({
-        kind: "item",
-        item,
-        frame,
-        expanded,
-        lanes: kidLanes,
-        box,
-        y,
-        h,
-      });
+      group.bands.push({ y, h, items: inRow });
       y += h;
     }
-    box.bottom = y;
-  };
-  const pushBlank = (frame: Frame | null) => {
-    if (!options.blanks) return;
-    rows.push({ kind: "blank", frame, y, h: BLANK_HEIGHT });
-    y += BLANK_HEIGHT;
   };
 
   for (const frame of model.frames) {
-    const top = y;
-    const collapsed = options.collapsed.has(frame.id);
-    rows.push({ kind: "frame", frame, collapsed, y, h: GROUP_ROW_HEIGHT });
+    const group: Group = {
+      frame,
+      collapsed: collapsed.has(frame.id),
+      headY: y,
+      bands: [],
+      top: y,
+      bottom: y,
+    };
     y += GROUP_ROW_HEIGHT;
-    if (!collapsed) {
-      for (const item of frame.items) pushItem(item, frame);
-      pushBlank(frame);
-    }
-    frameBoxes.push({ frame, top, bottom: y });
+    if (!group.collapsed) pushBands(group, frame.items, frame.rows);
+    group.bottom = y;
+    groups.push(group);
     y += GROUP_GAP;
   }
-  if (model.frames.length > 0 && (model.loose.length > 0 || options.blanks)) {
-    rows.push({ kind: "divider", y, h: DIVIDER_HEIGHT });
-    y += DIVIDER_HEIGHT;
+  const looseShown = model.loose.length > 0 || extras.row;
+  if (model.frames.length > 0 && looseShown) y += DIVIDER_HEIGHT;
+  const dividerY = y - DIVIDER_HEIGHT / 2;
+  if (looseShown) {
+    const group: Group = {
+      frame: null,
+      collapsed: false,
+      headY: null,
+      bands: [],
+      top: y,
+      bottom: y,
+    };
+    pushBands(group, model.loose, model.looseRows);
+    group.bottom = y;
+    groups.push(group);
   }
-  for (const item of model.loose) pushItem(item, null);
-  pushBlank(null);
-  return { rows, frameBoxes, itemBoxes, height: y + GROUP_GAP };
+  return {
+    groups,
+    boxes,
+    divider: model.frames.length > 0 && looseShown ? dividerY : null,
+    height: y + GROUP_GAP,
+  };
 }
 
 export type Layout = ReturnType<typeof layoutRows>;
+
+// The sub-task bar of a lane in a box.
+export const laneY = (box: Box, lane: number) =>
+  box.y + BOX_HEAD + lane * LANE_HEIGHT + 2;
+
+// The Sprint and row under a point; null over a header or a folded Sprint.
+export function rowAt(layout: Layout, y: number) {
+  for (const group of layout.groups) {
+    const index = group.bands.findIndex((b) => b.y <= y && y < b.y + b.h);
+    if (index >= 0) return { frameId: group.frame?.id ?? null, row: index };
+  }
+  // Below everything: the last row of the last group.
+  const last = layout.groups.at(-1);
+  const band = last?.bands.at(-1);
+  return last && band && y >= band.y + band.h
+    ? { frameId: last.frame?.id ?? null, row: last.bands.length - 1 }
+    : null;
+}
+
+// The lane of a box under a point, kept inside the box.
+export function laneAt(box: Box, y: number) {
+  const lane = Math.floor((y - box.y - BOX_HEAD) / LANE_HEIGHT);
+  return Math.min(Math.max(lane, 0), Math.max(box.lanes - 1, 0));
+}

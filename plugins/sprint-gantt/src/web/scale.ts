@@ -1,5 +1,5 @@
-import type { Calendar } from "./calendar.js";
 import { dayFromYmd, partsOf } from "../shared/day.js";
+import type { Calendar } from "./calendar.js";
 
 export type ViewScale = "day" | "week" | "month" | "quarter";
 
@@ -11,53 +11,46 @@ const firstOfMonth = (day: number, add = 0) => {
   return dayFromYmd(ymd);
 };
 
-// Visible range for a scale. `page` moves whole pages back (<0) or forward.
-export function rangeFor(scale: ViewScale, today: number, page: number) {
-  switch (scale) {
-    case "day": {
-      const from = monday(today) - 7 + page * 28;
-      return { from, to: from + 42 };
-    }
-    case "week": {
-      const from = monday(today) - 14 + page * 56;
-      return { from, to: from + 16 * 7 };
-    }
-    case "month":
-      return {
-        from: firstOfMonth(today, -1 + page * 3),
-        to: firstOfMonth(today, 6 + page * 3),
-      };
-    case "quarter": {
-      const p = partsOf(today);
-      const quarterStart = firstOfMonth(today, -((p.month - 1) % 3));
-      return {
-        from: firstOfMonth(quarterStart, page * 6),
-        to: firstOfMonth(quarterStart, 12 + page * 6),
-      };
-    }
-  }
+// Width of one day at each scale; the timeline scrolls sideways.
+export const PX_PER_DAY: Record<ViewScale, number> = {
+  day: 28,
+  week: 10,
+  month: 3.5,
+  quarter: 1.4,
+};
+
+// The days the timeline covers: from four months back to eight ahead, and
+// further to take in every bar and Sprint. Whole months, from a Monday.
+export function rangeFor(
+  today: number,
+  spans: { start: number; end: number }[],
+) {
+  const first = Math.min(today - 120, ...spans.map((s) => s.start - 14));
+  const last = Math.max(today + 240, ...spans.map((s) => s.end + 30));
+  return { from: monday(firstOfMonth(first)), to: firstOfMonth(last, 1) };
 }
 
 export type Scale = {
   days: number[];
   pxPerDay: number;
+  width: number;
   x(day: number): number;
   // The shown day under a point; the nearest one past either end.
   dayAt(x: number): number;
-  hidesOffDays: boolean;
+  // Whether some days are left out (drawn as a dashed line).
+  hides: boolean;
 };
 
 export function buildScale(
   range: { from: number; to: number },
   calendar: Calendar,
-  hideOffDays: boolean,
-  width: number,
+  hide: boolean,
+  pxPerDay: number,
 ): Scale {
   const days: number[] = [];
   for (let d = range.from; d < range.to; d++) {
-    if (!(hideOffDays && calendar.isOff(d))) days.push(d);
+    if (!(hide && calendar.isHidden(d))) days.push(d);
   }
-  const pxPerDay = width / Math.max(days.length, 1);
   // A hidden day sits where the next shown day starts.
   const indexOf = (day: number) => {
     const index = days.findIndex((d) => d >= day);
@@ -66,13 +59,14 @@ export function buildScale(
   return {
     days,
     pxPerDay,
+    width: days.length * pxPerDay,
     x: (day) => indexOf(day) * pxPerDay,
     // With every day hidden (a holiday list covering the whole range), the
-    // range's first day still gives new tasks a sensible date.
+    // range's first day still gives a date.
     dayAt: (x) =>
       days[Math.min(Math.max(Math.floor(x / pxPerDay), 0), days.length - 1)] ??
       range.from,
-    hidesOffDays: hideOffDays,
+    hides: days.length < range.to - range.from,
   };
 }
 

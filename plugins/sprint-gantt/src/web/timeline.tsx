@@ -1,41 +1,94 @@
-import type { PointerEventHandler } from "react";
+import type { KeyboardEventHandler, PointerEventHandler } from "react";
 import type { Calendar } from "./calendar.js";
-import { BOX_GRIP, LANE_HEIGHT, type Layout } from "./layout.js";
+import { Handles } from "./handles.js";
+import { BOX_HEAD, LANE_HEIGHT, type Layout, laneY } from "./layout.js";
+import type { Bar } from "./model.js";
 import type { Scale, ViewScale } from "./scale.js";
 import { TaskBar } from "./task-bar.js";
 import { TimelineGrid } from "./timeline-grid.js";
-import type { Ghost } from "./use-timeline-drag.js";
 
 export type Kind = "theme" | "adhoc" | "other";
 
+// How each bar looks, decided by the view from Kaneo's data and the plan.
+export type Look = {
+  workdays: (bar: Bar) => number;
+  fill: (bar: Bar) => string;
+  owner: (bar: Bar) => string | null;
+  kind: (taskId: string) => Kind;
+};
+
 type Props = {
   layout: Layout;
-  width: number;
   scale: Scale;
   view: ViewScale;
   calendar: Calendar;
   today: number;
-  kindOf: (taskId: string) => Kind;
+  look: Look;
   flagged: ReadonlySet<string>;
   hitId: string | null;
-  ghost: Ghost | null;
+  selectedId: string | null;
   editable: boolean;
+  label: string;
   handlers: {
     onPointerDown: PointerEventHandler<SVGSVGElement>;
     onPointerMove: PointerEventHandler<SVGSVGElement>;
     onPointerUp: () => void;
     onPointerCancel: () => void;
+    onDoubleClick: () => void;
+    onKeyDown: KeyboardEventHandler<SVGSVGElement>;
   };
 };
 
+type Span = { x: number; w: number };
+
 export function Timeline(props: Props) {
-  const { layout, scale, today, width } = props;
-  const span = (start: number, end: number) => {
+  const { layout, scale, today, look } = props;
+  const width = scale.width;
+  const span = (start: number, end: number): Span => {
     const x = scale.x(start);
     return { x, w: Math.max(scale.x(end + 1) - x, 3) };
   };
-  const cls = (base: string, id: string) =>
-    `${base}${props.flagged.has(id) ? " ksg-flagged" : ""}${props.hitId === id ? " ksg-hit" : ""}`;
+  const mark = (id: string) =>
+    `${props.flagged.has(id) ? " ksg-flagged" : ""}${props.hitId === id ? " ksg-hit" : ""}${props.selectedId === id ? " ksg-selected" : ""}`;
+  const handles = (
+    kind: "item" | "kid",
+    id: string,
+    s: Span,
+    y: number,
+    h: number,
+  ) =>
+    props.editable && props.selectedId === id ? (
+      <Handles kind={kind} id={id} x={s.x} width={s.w} y={y} height={h} />
+    ) : null;
+  const bar = (
+    b: Bar,
+    kind: "item" | "kid",
+    container: string,
+    y: number,
+    h: number,
+  ) => {
+    const s = span(b.start, b.end);
+    return (
+      <g key={b.id}>
+        <TaskBar
+          bar={b}
+          kind={kind}
+          container={container}
+          x={s.x + 1}
+          width={Math.max(s.w - 2, 3)}
+          y={y}
+          height={h}
+          today={today}
+          workdays={look.workdays(b)}
+          fill={look.fill(b)}
+          owner={look.owner(b)}
+          flagged={props.flagged.has(b.id)}
+          selected={props.selectedId === b.id}
+        />
+        {handles(kind, b.id, s, y, h)}
+      </g>
+    );
+  };
 
   return (
     <svg
@@ -43,146 +96,95 @@ export function Timeline(props: Props) {
       width={width}
       height={layout.height}
       viewBox={`0 0 ${width} ${layout.height}`}
-      role="presentation"
+      role="application"
+      aria-label={props.label}
+      // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- the timeline takes focus for its arrow-key editing
+      tabIndex={0}
       {...props.handlers}
     >
-      <TimelineGrid {...props} height={layout.height} />
+      <defs>
+        <pattern
+          id="ksg-hatch"
+          width="6"
+          height="6"
+          patternUnits="userSpaceOnUse"
+          patternTransform="rotate(45)"
+        >
+          <line x1="0" y1="0" x2="0" y2="6" className="ksg-hatch-line" />
+        </pattern>
+      </defs>
+      <TimelineGrid {...props} width={width} height={layout.height} />
 
-      {props.editable &&
-        layout.rows.map((row) =>
-          row.kind === "blank" ? (
-            <rect
-              key={`blank-${row.frame?.id ?? "loose"}`}
-              className="ksg-blank"
-              data-hit="blank"
-              data-frame={row.frame?.id ?? ""}
-              x={0}
-              y={row.y}
-              width={width}
-              height={row.h}
-            />
-          ) : null,
-        )}
-
-      {layout.frameBoxes.map(({ frame, top, bottom }) => {
+      {layout.groups.map((group) => {
+        if (!group.frame) return null;
+        const { frame } = group;
         const s = span(frame.start, frame.end);
         return (
           <g key={frame.id}>
             <rect
-              className={cls("ksg-frame", frame.id)}
+              className={`ksg-frame${mark(frame.id)}`}
               x={s.x}
-              y={top + 3}
+              y={group.top + 3}
               width={s.w}
-              height={bottom - top - 3}
+              height={group.bottom - group.top - 3}
               rx={6}
             />
-            {props.editable &&
-              (["start", "end"] as const).map((mode) => (
-                <rect
-                  key={mode}
-                  className="ksg-handle"
-                  data-hit="handle"
-                  data-id={frame.id}
-                  data-mode={mode}
-                  x={(mode === "start" ? s.x : s.x + s.w) - 4}
-                  y={top + 7}
-                  width={8}
-                  height={16}
-                  rx={2}
-                />
-              ))}
+            {props.editable && (
+              <Handles
+                kind="frame"
+                id={frame.id}
+                x={s.x}
+                width={s.w}
+                y={group.top + 4}
+                height={20}
+              />
+            )}
           </g>
         );
       })}
 
-      {layout.itemBoxes.map(({ item, frame, top, bottom }) => {
+      {layout.boxes.map((box) => {
+        const { item } = box;
+        const container = box.frame?.id ?? "";
+        if (box.lanes === 0) return bar(item, "item", container, box.y, box.h);
         const s = span(item.start, item.end);
+        const owner = look.owner(item);
         return (
-          <rect
-            key={item.id}
-            className={cls(
-              `ksg-box ksg-box--${props.kindOf(item.id)}`,
-              item.id,
+          <g key={item.id}>
+            <rect
+              className={`ksg-box ksg-box--${look.kind(item.id)}${mark(item.id)}`}
+              data-hit="box"
+              data-kind="item"
+              data-id={item.id}
+              data-container={container}
+              x={s.x}
+              y={box.y}
+              width={s.w}
+              height={box.h}
+              rx={5}
+            >
+              <title>{item.title}</title>
+            </rect>
+            <g className="ksg-box-head" pointerEvents="none">
+              {owner && (
+                <circle
+                  cx={s.x + 8}
+                  cy={box.y + BOX_HEAD / 2}
+                  r={4}
+                  fill={owner}
+                />
+              )}
+              <text x={s.x + (owner ? 16 : 6)} y={box.y + BOX_HEAD / 2 + 4}>
+                {`${item.title}  ${look.workdays(item)}d`}
+              </text>
+            </g>
+            {handles("item", item.id, s, box.y, BOX_HEAD + 4)}
+            {item.kids.map((kid) =>
+              bar(kid, "kid", item.id, laneY(box, kid.lane), LANE_HEIGHT - 4),
             )}
-            data-hit="box"
-            data-id={item.id}
-            data-container={frame?.id ?? ""}
-            x={s.x}
-            y={top + 3}
-            width={s.w}
-            height={bottom - top - 6}
-            rx={5}
-          />
+          </g>
         );
       })}
-
-      {layout.rows.map((row) => {
-        if (row.kind === "kid") {
-          const k = span(row.kid.start, row.kid.end);
-          return (
-            <TaskBar
-              key={row.kid.id}
-              bar={row.kid}
-              kind="kid"
-              container={row.item.id}
-              x={k.x + 1}
-              width={Math.max(k.w - 2, 3)}
-              y={row.y + 4}
-              height={row.h - 8}
-              today={today}
-              flagged={props.flagged.has(row.kid.id)}
-            />
-          );
-        }
-        if (row.kind !== "item" || row.expanded) return null;
-        const { item } = row;
-        if (item.kids.length === 0) {
-          const s = span(item.start, item.end);
-          return (
-            <TaskBar
-              key={item.id}
-              bar={item}
-              kind="item"
-              container={row.frame?.id ?? ""}
-              x={s.x + 3}
-              width={Math.max(s.w - 6, 2)}
-              y={row.y + BOX_GRIP}
-              height={LANE_HEIGHT - 2}
-              today={today}
-              flagged={props.flagged.has(item.id)}
-            />
-          );
-        }
-        return row.lanes.map(({ bar: kid, lane }) => {
-          const k = span(kid.start, kid.end);
-          return (
-            <TaskBar
-              key={kid.id}
-              bar={kid}
-              kind="kid"
-              container={item.id}
-              x={k.x + 1}
-              width={Math.max(k.w - 2, 3)}
-              y={row.y + BOX_GRIP + lane * LANE_HEIGHT}
-              height={LANE_HEIGHT - 4}
-              today={today}
-              flagged={props.flagged.has(kid.id)}
-            />
-          );
-        });
-      })}
-
-      {props.ghost && (
-        <rect
-          className="ksg-ghost"
-          x={span(props.ghost.start, props.ghost.end).x}
-          y={props.ghost.top}
-          width={span(props.ghost.start, props.ghost.end).w}
-          height={props.ghost.height}
-          rx={3}
-          pointerEvents="none"
-        />
-      )}
     </svg>
   );
 }

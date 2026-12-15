@@ -2,7 +2,7 @@ import { expect, type Locator, type Page } from "@playwright/test";
 import { NOW } from "./env.js";
 import type { Kaneo, Project } from "./kaneo.js";
 
-type Grab = "move" | "start" | "end" | "top";
+type Grab = "move" | "start" | "end";
 
 // The Sprint gantt in one signed-in browser, driven like a person would.
 export class Gantt {
@@ -32,14 +32,18 @@ export class Gantt {
     return this.page.locator(`[data-hit=box][data-id="${id}"]`);
   }
 
-  handle(sprintId: string, mode: "start" | "end"): Locator {
+  // The handles of a Sprint, or of the selected task or box.
+  handle(id: string, mode: "start" | "end"): Locator {
     return this.page.locator(
-      `[data-hit=handle][data-id="${sprintId}"][data-mode=${mode}]`,
+      `[data-hit=handle][data-id="${id}"][data-mode=${mode}]`,
     );
   }
 
-  blank(sprintId = ""): Locator {
-    return this.page.locator(`[data-hit=blank][data-frame="${sprintId}"]`);
+  // Selects a task with a click, which shows its handles.
+  async select(shape: Locator): Promise<void> {
+    const box = await shape.boundingBox();
+    if (!box) throw new Error("shape is not drawn");
+    await this.page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
   }
 
   button(name: string): Locator {
@@ -71,12 +75,8 @@ export class Gantt {
   // (Day view hides them by default.)
   async calendarDays(): Promise<void> {
     await this.scale("Day");
-    await this.page
-      .getByRole("checkbox", {
-        name: "Hide weekends and holidays",
-        exact: true,
-      })
-      .uncheck();
+    for (const name of ["Hide weekends", "Hide holidays"])
+      await this.page.getByRole("checkbox", { name, exact: true }).uncheck();
   }
 
   // Pixels per day, measured from a shape that spans a known number of days.
@@ -86,12 +86,15 @@ export class Gantt {
     return box.width / days;
   }
 
-  // Presses on a shape and drags it sideways by whole days, then lets go.
+  // Presses on a shape and drags it by dx and dy pixels in `steps` moves,
+  // then lets go. A drag that is held back keeps the last place that fit, so
+  // such drags need a step per day.
   async drag(
     shape: Locator,
     dx: number,
     grab: Grab = "move",
     dy = 0,
+    steps = 8,
   ): Promise<void> {
     const box = await shape.boundingBox();
     if (!box) throw new Error("shape is not drawn");
@@ -101,12 +104,11 @@ export class Gantt {
         : grab === "end"
           ? box.x + box.width - 2
           : box.x + box.width / 2;
-    const y = grab === "top" ? box.y + 4 : box.y + box.height / 2;
+    const y = box.y + box.height / 2;
     const mouse = this.page.mouse;
     await mouse.move(x, y);
     await mouse.down();
-    await mouse.move(x + dx / 2, y + dy / 2, { steps: 4 });
-    await mouse.move(x + dx, y + dy, { steps: 4 });
+    await mouse.move(x + dx, y + dy, { steps });
     await mouse.up();
   }
 }

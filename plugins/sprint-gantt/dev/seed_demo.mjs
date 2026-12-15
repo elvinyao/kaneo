@@ -186,6 +186,12 @@ const adhocKind = await field("[一時] 区分", "dropdown", {
   options: ["問い合わせ", "障害調査"],
 });
 const from = await field("[一時] 問い合わせ元", "text");
+// The gantt colours bars by 作業; it is optional.
+const work = await field("作業", "dropdown", {
+  options: ["調査", "準備", "コード", "テスト"],
+});
+const W = { 設計: "調査", 実装: "コード", テスト: "テスト" };
+const workOf = (value) => ({ fieldId: work.id, value });
 const T = { fieldId: kind.id, value: "テーマ" };
 const A = { fieldId: kind.id, value: "一時タスク" };
 const theme = proj;
@@ -356,7 +362,7 @@ for (const [name, lead, start, end, r, children] of THEMES) {
       who,
       state,
       parent,
-      fields: [T],
+      fields: [T, workOf(W[k])],
       labels: [[k, C[k]]],
       links: links("THEME", seq, ["Jira"]),
     });
@@ -455,16 +461,17 @@ const inc = await makeTask(adhoc, {
   ],
   links: links("ADHOC", seq),
 });
-for (const [name, s, e, who, state] of [
+for (const [name, s, e, who, state, w] of [
   [
     "ログ収集・タイムライン整理",
     "2026-12-16",
     "2026-12-17",
     "takahashi",
     "Todo",
+    "調査",
   ],
-  ["原因特定", "2026-12-18", "2026-12-22", "suzuki", "Backlog"],
-  ["再発防止策の報告", "2026-12-23", "2026-12-24", "suzuki", "Backlog"],
+  ["原因特定", "2026-12-18", "2026-12-22", "suzuki", "Backlog", "調査"],
+  ["再発防止策の報告", "2026-12-23", "2026-12-24", "suzuki", "Backlog", "準備"],
 ]) {
   await makeTask(adhoc, {
     name,
@@ -473,7 +480,7 @@ for (const [name, s, e, who, state] of [
     who: [who],
     state,
     parent: inc,
-    fields: [A],
+    fields: [A, workOf(w)],
     labels: [["障害調査", C.障害調査]],
   });
 }

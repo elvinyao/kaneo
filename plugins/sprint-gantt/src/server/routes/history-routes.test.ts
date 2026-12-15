@@ -37,7 +37,7 @@ beforeEach(() => {
 
 describe("history", () => {
   it("logs plan changes under today's date", async () => {
-    await k.call("member", "POST", `${P}/sprints`, {
+    await k.call("owner", "POST", `${P}/sprints`, {
       name: "S",
       start: "2026-12-01",
       end: "2026-12-31",
@@ -47,19 +47,19 @@ describe("history", () => {
       tokyoDay(),
     ]);
     const [entry] = (await today()).body;
-    expect(entry).toMatchObject({ reason: "plan", userId: "user-member" });
+    expect(entry).toMatchObject({ reason: "plan", userId: "user-owner" });
     expect(entry.plan.after.sprints).toHaveLength(1);
   });
 
   it("does not log or bump the revision when a save changes nothing", async () => {
-    const created = await k.call("member", "POST", `${P}/sprints`, {
+    const created = await k.call("owner", "POST", `${P}/sprints`, {
       name: "S",
       start: "2026-12-01",
       end: "2026-12-31",
       rev: 0,
     });
     const id = created.body.sprints[0].id;
-    const again = await k.call("member", "PUT", `${P}/sprints/${id}`, {
+    const again = await k.call("owner", "PUT", `${P}/sprints/${id}`, {
       end: "2026-12-31",
       start: "2026-12-01",
       name: "S",
@@ -118,7 +118,15 @@ describe("history", () => {
       tasks,
     });
     expect([first.body.created, second.body.created]).toEqual([true, false]);
-    const named = await k.call("member", "POST", `${P}/versions`, {
+    expect(
+      (
+        await k.call("member", "POST", `${P}/versions`, {
+          name: "Before review",
+          tasks,
+        })
+      ).status,
+    ).toBe(403);
+    const named = await k.call("owner", "POST", `${P}/versions`, {
       name: "Before review",
       tasks,
     });
@@ -154,7 +162,7 @@ describe("history", () => {
         .status,
     ).toBe(400);
     expect(
-      (await k.call("member", "POST", `${P}/versions`, { name: "", tasks: {} }))
+      (await k.call("owner", "POST", `${P}/versions`, { name: "", tasks: {} }))
         .status,
     ).toBe(400);
   });

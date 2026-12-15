@@ -20,17 +20,31 @@ export const sprintInput = sprintFields
   .extend({ rev })
   .refine((s) => s.start <= s.end, { message: "start must not be after end" });
 
-export const membershipInput = z.object({
+const position = z.number().int().nonnegative().max(10_000);
+const ids = <T extends z.ZodType>(value: T) =>
+  z
+    .record(z.string().min(1).max(200), value)
+    .refine((r) => Object.keys(r).length <= 5000, {
+      message: "too many tasks",
+    });
+
+// Where every task sits: its Sprint, and its row. Saved whole, so a move that
+// changes a Sprint and several rows is one change.
+export const arrangementInput = z.object({
   rev,
-  sprintId: z.string().min(1).nullable(),
-  // Optional new row order, so moving a row into a Sprint is one change.
-  order: z.array(z.string().min(1)).max(5000).optional(),
+  membership: ids(z.string().min(1)),
+  rows: ids(position),
+  lanes: ids(position),
 });
 
-export const orderInput = z.object({
+export const color = z.string().regex(/^#[0-9a-f]{6}$/i);
+
+export const workColorsInput = z.object({
   rev,
-  order: z.array(z.string().min(1)).max(5000),
+  colors: z.record(z.string().min(1).max(200), color),
 });
+
+export const personalColorInput = z.object({ color });
 
 export const statusGroupsInput = z.object({
   rev,
@@ -46,25 +60,37 @@ export type Plan = {
   sprints: Sprint[];
   // top-level task id -> sprint id
   membership: Record<string, string>;
-  // top-level task ids in display order
-  order: string[];
+  // top-level task id -> row within its Sprint (or below every Sprint)
+  rows: Record<string, number>;
+  // sub-task id -> row within its parent's box
+  lanes: Record<string, number>;
   // Kaneo column slug -> status group; unmapped columns are guessed
   statusGroups: Record<string, StatusGroup>;
+  // 作業 option -> bar colour; options without one take a default
+  workColors: Record<string, string>;
 };
 
 export const emptyPlan = (): Plan => ({
   rev: 0,
   sprints: [],
   membership: {},
-  order: [],
+  rows: {},
+  lanes: {},
   statusGroups: {},
+  workColors: {},
 });
 
-// Plans saved by the first prototype have no rev or status groups.
-export const normalizePlan = (stored: Partial<Plan> | undefined): Plan => ({
-  ...emptyPlan(),
-  ...stored,
-});
+type StoredPlan = Partial<Plan> & { order?: string[] };
+
+// Plans saved by earlier versions have no rev, no status groups, and a row
+// order instead of rows: each task kept its own row, in that order.
+export function normalizePlan(stored: StoredPlan | undefined): Plan {
+  const { order, ...rest } = stored ?? {};
+  const rows =
+    rest.rows ??
+    Object.fromEntries((order ?? []).map((id, index) => [id, index]));
+  return { ...emptyPlan(), ...rest, rows };
+}
 
 // Whether two plans hold the same content, whatever their rev or key order.
 export function samePlan(a: Plan, b: Plan): boolean {

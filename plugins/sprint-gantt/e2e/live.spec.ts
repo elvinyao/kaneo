@@ -2,7 +2,7 @@ import { expect, test } from "./fixtures.js";
 
 // Kaneo's live updates reach the gantt: another person's change shows up
 // without reloading.
-test("a viewer sees an editor's drag without reloading", async ({
+test("a viewer sees an admin's drag without reloading", async ({
   kaneo,
   project,
   open,
@@ -19,7 +19,7 @@ test("a viewer sees an editor's drag without reloading", async ({
     parent,
   });
   const viewer = await open("viewer");
-  const editor = await open("member");
+  const editor = await open("owner");
   await expect.poll(() => viewer.span(kid)).toBe("12/16–12/18");
 
   await editor.calendarDays();
@@ -27,8 +27,8 @@ test("a viewer sees an editor's drag without reloading", async ({
   await editor.drag(editor.bar(kid), 2 * day);
   await expect
     .poll(() => kaneo.dates(kid))
-    .toEqual({ start: "2026-12-18", end: "2026-12-20" });
+    .toEqual({ start: "2026-12-18", end: "2026-12-22" });
   await expect
     .poll(() => viewer.span(kid), { timeout: 15_000 })
-    .toBe("12/18–12/20");
+    .toBe("12/18–12/22");
 });

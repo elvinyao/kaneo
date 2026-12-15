@@ -7,26 +7,20 @@ import {
   snapshotOf,
   versionTasks,
 } from "./history-changes.js";
-import type { Bar, Model } from "./model.js";
+import type { Model } from "./model.js";
+import { frame, item, kid, model as build } from "./test-model.js";
 
-const bar = (id: string, start: string, end: string): Bar => ({
-  id,
-  title: id.toUpperCase(),
-  start: d(start),
-  end: d(end),
-  status: "todo",
-  assigneeName: null,
-});
-const model = (kidEnd: string): Model => ({
-  frames: [],
-  loose: [
-    {
-      ...bar("p", "2026-12-01", "2026-12-31"),
-      kids: [bar("k", "2026-12-02", kidEnd)],
-    },
-  ],
-  undated: 0,
-});
+const T = (id: string) => ({ title: id.toUpperCase() });
+const model = (kidEnd: string): Model =>
+  build(
+    [],
+    [
+      item("p", d("2026-12-01"), d("2026-12-31"), {
+        ...T("p"),
+        kids: [kid("k", d("2026-12-02"), d(kidEnd), 0, T("k"))],
+      }),
+    ],
+  );
 
 describe("history helpers", () => {
   it("describes only the tasks whose dates changed", () => {
@@ -64,19 +58,11 @@ describe("history helpers", () => {
 
 describe("history helpers across Sprints", () => {
   it("covers bars in Sprints, new tasks, and today's details of live tasks", () => {
-    const inSprint: Model = {
-      frames: [
-        {
-          id: "s",
-          name: "S",
-          start: d("2026-12-01"),
-          end: d("2026-12-31"),
-          items: [{ ...bar("t", "2026-12-01", "2026-12-02"), kids: [] }],
-        },
-      ],
-      loose: [],
-      undated: 0,
-    };
+    const inSprint = build([
+      frame("s", d("2026-12-01"), d("2026-12-31"), [
+        item("t", d("2026-12-01"), d("2026-12-02"), T("t")),
+      ]),
+    ]);
     expect(describeChanges({ ...inSprint, frames: [] }, inSprint)).toEqual([
       {
         id: "t",

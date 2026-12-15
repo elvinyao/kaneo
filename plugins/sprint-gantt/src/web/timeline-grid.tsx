@@ -25,23 +25,13 @@ export function TimelineGrid({
   const shown = new Set(scale.days);
   const body = { y: HEADER_HEIGHT, height: height - HEADER_HEIGHT };
   const todayIndex = scale.days.indexOf(today);
-  const first = scale.days[0];
-  const last = scale.days.at(-1);
-  // On a hidden day the line sits on the gap.
+  // The range always holds today; on a hidden day the line sits on the gap.
   const todayX =
-    todayIndex >= 0
-      ? (todayIndex + 0.5) * scale.pxPerDay
-      : first !== undefined &&
-          last !== undefined &&
-          first <= today &&
-          today <= last
-        ? scale.x(today)
-        : null;
+    todayIndex >= 0 ? (todayIndex + 0.5) * scale.pxPerDay : scale.x(today);
 
   return (
     <g pointerEvents="none">
       {view === "day" &&
-        !scale.hidesOffDays &&
         scale.days.map((d, i) =>
           calendar.isOff(d) ? (
             <rect
@@ -55,7 +45,7 @@ export function TimelineGrid({
             />
           ) : null,
         )}
-      {scale.hidesOffDays &&
+      {scale.hides &&
         scale.days.map((d, i) =>
           i > 0 && !shown.has(d - 1) ? (
             <line
@@ -78,18 +68,17 @@ export function TimelineGrid({
           )}
         </g>
       ))}
-      {ticks.top.map((t) =>
-        t.width >= 40 ? (
-          <text
-            key={`t${t.x}`}
-            className="ksg-tick ksg-tick--top"
-            x={t.x + 4}
-            y={15}
-          >
-            {t.label}
-          </text>
-        ) : null,
-      )}
+      {/* The range runs from month to month, so each top label has room. */}
+      {ticks.top.map((t) => (
+        <text
+          key={`t${t.x}`}
+          className="ksg-tick ksg-tick--top"
+          x={t.x + 4}
+          y={15}
+        >
+          {t.label}
+        </text>
+      ))}
       <line
         className="ksg-axis"
         x1={0}
@@ -97,15 +86,7 @@ export function TimelineGrid({
         y1={HEADER_HEIGHT}
         y2={HEADER_HEIGHT}
       />
-      {todayX !== null && (
-        <line
-          className="ksg-today"
-          x1={todayX}
-          x2={todayX}
-          y1={0}
-          y2={height}
-        />
-      )}
+      <line className="ksg-today" x1={todayX} x2={todayX} y1={0} y2={height} />
     </g>
   );
 }

@@ -5,7 +5,7 @@ export type PlanLine =
   | { key: "sprintAdded" | "sprintRemoved"; name: string }
   | { key: "sprintChanged"; name: string; from: string; to: string }
   | { key: "moved"; count: number }
-  | { key: "order" | "statusGroups" };
+  | { key: "rows" | "statusGroups" | "workColors" };
 
 const range = (s: Sprint) =>
   `${shortLabel(dayFromYmd(s.start))}–${shortLabel(dayFromYmd(s.end))}`;
@@ -42,10 +42,15 @@ export function planSummary(before: Plan, after: Plan): PlanLine[] {
   // Removing a Sprint also clears its memberships; that is one change, not two.
   if (moved > 0 && !lines.some((l) => l.key === "sprintRemoved")) {
     lines.push({ key: "moved", count: moved });
-  } else if (moved === 0 && !same(before.order, after.order)) {
-    lines.push({ key: "order" });
+  } else if (
+    moved === 0 &&
+    !(same(before.rows, after.rows) && same(before.lanes, after.lanes))
+  ) {
+    lines.push({ key: "rows" });
   }
   if (!same(before.statusGroups, after.statusGroups))
     lines.push({ key: "statusGroups" });
+  if (!same(before.workColors, after.workColors))
+    lines.push({ key: "workColors" });
   return lines;
 }

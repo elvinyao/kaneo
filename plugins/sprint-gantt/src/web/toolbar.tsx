@@ -3,10 +3,12 @@ import {
   ChevronLeft,
   ChevronRight,
   History,
+  ListChecks,
   Palette,
   Plus,
   X,
 } from "lucide-react";
+import type { Hide } from "./calendar.js";
 import type { ViewScale } from "./scale.js";
 
 const SCALES: ViewScale[] = ["day", "week", "month", "quarter"];
@@ -14,15 +16,18 @@ const SCALES: ViewScale[] = ["day", "week", "month", "quarter"];
 type Props = {
   view: ViewScale;
   onView: (view: ViewScale) => void;
-  hideOff: boolean;
-  onHideOff: (hide: boolean) => void;
-  onPage: (delta: number | null) => void;
+  hide: Hide;
+  onHide: (hide: Hide) => void;
+  // Scrolls a screen back (-1) or on (1), or to today (null).
+  onScroll: (delta: number | null) => void;
   // Editing controls; null when they do not apply.
+  onAddTask: (() => void) | null;
   onAddSprint: (() => void) | null;
   outOfBounds: number;
   onPullBack: (() => void) | null;
   onHistory: () => void;
   onStatusGroups: (() => void) | null;
+  onColors: () => void;
   // Set while a past version is shown instead of today's plan.
   past: {
     name: string;
@@ -53,32 +58,35 @@ export function Toolbar({ view, t, past, ...props }: Props) {
           type="button"
           className="ksg-icon"
           aria-label={t("toolbar.previous")}
-          onClick={() => props.onPage(-1)}
+          onClick={() => props.onScroll(-1)}
         >
           <ChevronLeft size={16} />
         </button>
-        <button type="button" onClick={() => props.onPage(null)}>
+        <button type="button" onClick={() => props.onScroll(null)}>
           {t("toolbar.today")}
         </button>
         <button
           type="button"
           className="ksg-icon"
           aria-label={t("toolbar.next")}
-          onClick={() => props.onPage(1)}
+          onClick={() => props.onScroll(1)}
         >
           <ChevronRight size={16} />
         </button>
       </div>
-      {view === "day" && (
-        <label className="ksg-check">
-          <input
-            type="checkbox"
-            checked={props.hideOff}
-            onChange={(e) => props.onHideOff(e.target.checked)}
-          />
-          {t("toolbar.hideOff")}
-        </label>
-      )}
+      {view === "day" &&
+        (["weekends", "holidays"] as const).map((key) => (
+          <label key={key} className="ksg-check">
+            <input
+              type="checkbox"
+              checked={props.hide[key]}
+              onChange={(e) =>
+                props.onHide({ ...props.hide, [key]: e.target.checked })
+              }
+            />
+            {t(`toolbar.hide.${key}`)}
+          </label>
+        ))}
       <span className="ksg-spacer" />
       {past ? (
         <>
@@ -109,6 +117,11 @@ export function Toolbar({ view, t, past, ...props }: Props) {
               {t("toolbar.pullBack", { count: props.outOfBounds })}
             </button>
           )}
+          {props.onAddTask && (
+            <button type="button" onClick={props.onAddTask}>
+              <Plus size={14} aria-hidden="true" /> {t("toolbar.task")}
+            </button>
+          )}
           {props.onAddSprint && (
             <button type="button" onClick={props.onAddSprint}>
               <Plus size={14} aria-hidden="true" /> {t("toolbar.sprint")}
@@ -122,9 +135,18 @@ export function Toolbar({ view, t, past, ...props }: Props) {
               title={t("statusGroups.title")}
               onClick={props.onStatusGroups}
             >
-              <Palette size={16} />
+              <ListChecks size={16} />
             </button>
           )}
+          <button
+            type="button"
+            className="ksg-icon"
+            aria-label={t("colors.title")}
+            title={t("colors.title")}
+            onClick={props.onColors}
+          >
+            <Palette size={16} />
+          </button>
           <button
             type="button"
             className="ksg-icon"

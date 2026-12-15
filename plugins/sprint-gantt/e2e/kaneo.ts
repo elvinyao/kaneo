@@ -98,7 +98,9 @@ export class Kaneo {
     rev: number;
     sprints: { id: string; name: string; start: string; end: string }[];
     membership: Record<string, string>;
-    order: string[];
+    rows: Record<string, number>;
+    lanes: Record<string, number>;
+    workColors: Record<string, string>;
   }> {
     return this.call("GET", `plugins/sprint-gantt/projects/${project.id}/plan`);
   }
@@ -121,14 +123,16 @@ export class Kaneo {
     const id: string = plan.sprints.find(
       (s: { name: string }) => s.name === name,
     ).id;
-    let next: number = plan.rev;
-    for (const taskId of members) {
-      next = (
-        await this.call("PUT", `${base}/membership/${taskId}`, {
-          rev: next,
-          sprintId: id,
-        })
-      ).rev;
+    if (members.length > 0) {
+      await this.call("PUT", `${base}/arrangement`, {
+        rev: plan.rev,
+        membership: {
+          ...plan.membership,
+          ...Object.fromEntries(members.map((taskId) => [taskId, id])),
+        },
+        rows: plan.rows,
+        lanes: plan.lanes,
+      });
     }
     return id;
   }

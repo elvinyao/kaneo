@@ -6,6 +6,7 @@ import {
 } from "@kaneo/plugin-sdk/web";
 import { useQueryClient } from "@tanstack/react-query";
 import type { Plan, StatusGroup } from "../shared/plan.js";
+import type { Arrangement } from "./model.js";
 import { planKey } from "./use-gantt-data.js";
 
 type SprintFields = { name: string; start: string; end: string };
@@ -44,18 +45,14 @@ export function usePlanApi(projectId: string) {
       send((rev) => api.put<Plan>(`${base}/sprints/${id}`, { ...s, rev })),
     removeSprint: (id: string) =>
       send((rev) => api.delete<Plan>(`${base}/sprints/${id}?rev=${rev}`)),
-    setMembership: (
-      taskId: string,
-      sprintId: string | null,
-      order?: string[],
-    ) =>
+    setArrangement: (arrangement: Arrangement) =>
       send((rev) =>
-        api.put<Plan>(`${base}/membership/${taskId}`, { sprintId, order, rev }),
+        api.put<Plan>(`${base}/arrangement`, { ...arrangement, rev }),
       ),
-    setOrder: (order: string[]) =>
-      send((rev) => api.put<Plan>(`${base}/order`, { order, rev })),
     setStatusGroups: (groups: Record<string, StatusGroup>) =>
       send((rev) => api.put<Plan>(`${base}/status-groups`, { groups, rev })),
+    setWorkColors: (colors: Record<string, string>) =>
+      send((rev) => api.put<Plan>(`${base}/work-colors`, { colors, rev })),
     restorePlan: (versionId: string) =>
       send((rev) => api.post<Plan>(`${base}/plan/restore`, { versionId, rev })),
   };

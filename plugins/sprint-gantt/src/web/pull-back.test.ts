@@ -1,39 +1,31 @@
 import { describe, expect, it } from "vite-plus/test";
-import { changedTasks, outOfBounds } from "./drag-rules.js";
-import type { Bar, Model } from "./model.js";
+import { outOfBounds } from "./edit.js";
+import { allBars, type Model } from "./model.js";
 import { pullBack } from "./pull-back.js";
+import { frame, item, kid, model as build } from "./test-model.js";
 
-const bar = (id: string, start: number, end: number): Bar => ({
-  id,
-  title: id,
-  start,
-  end,
-  status: "todo",
-  assigneeName: null,
-});
+// Bars whose dates differ between two models.
+function changedTasks(before: Model, after: Model) {
+  const old = new Map(allBars(before).map((b) => [b.id, b]));
+  return allBars(after)
+    .filter(
+      (b) => old.get(b.id)?.start !== b.start || old.get(b.id)?.end !== b.end,
+    )
+    .map(({ id, start, end }) => ({ id, start, end }));
+}
 
 function model(): Model {
-  return {
-    frames: [
-      {
-        id: "s",
-        name: "S",
-        start: 0,
-        end: 30,
-        items: [
-          // sticks out of the Sprint by 5 days, its kid moves with it
-          { ...bar("late", 20, 35), kids: [bar("lateKid", 30, 35)] },
-          // fine itself, one kid starts too early, one is longer than the box
-          {
-            ...bar("ok", 10, 14),
-            kids: [bar("early", 8, 11), bar("long", 9, 16)],
-          },
-        ],
-      },
-    ],
-    loose: [],
-    undated: 0,
-  };
+  return build([
+    frame("s", 0, 30, [
+      // sticks out of the Sprint by 5 days, its kid moves with it
+      item("late", 20, 35, { kids: [kid("lateKid", 30, 35)] }),
+      // fine itself, one kid starts too early, one is longer than the box
+      item("ok", 10, 14, {
+        row: 1,
+        kids: [kid("early", 8, 11), kid("long", 9, 16, 1)],
+      }),
+    ]),
+  ]);
 }
 
 describe("pullBack", () => {
@@ -53,11 +45,7 @@ describe("pullBack", () => {
 
 describe("pullBack outside Sprints", () => {
   it("fits sub-tasks into a row that belongs to no Sprint", () => {
-    const m: Model = {
-      frames: [],
-      loose: [{ ...bar("p", 10, 20), kids: [bar("k", 18, 24)] }],
-      undated: 0,
-    };
+    const m = build([], [item("p", 10, 20, { kids: [kid("k", 18, 24)] })]);
     const back = pullBack(m);
     expect(back.loose[0]?.kids[0]).toMatchObject({ start: 14, end: 20 });
     expect(back.loose[0]).toMatchObject({ start: 10, end: 20 });

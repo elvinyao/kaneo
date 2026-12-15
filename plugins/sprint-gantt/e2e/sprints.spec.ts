@@ -1,29 +1,12 @@
-import type { Locator } from "@playwright/test";
 import type { Gantt } from "./gantt.js";
 import { expect, test } from "./fixtures.js";
 
-// DESIGN.md「甘特视图」: Sprints are added, changed and deleted in a dialog,
-// and rows change Sprint or order by their grip in the left column.
-async function dragRow(
-  gantt: Gantt,
-  title: string,
-  to: Locator,
-  where: "top" | "below",
-) {
-  const grip = await gantt.page
-    .getByRole("button", { name: `Move ${title}` })
-    .boundingBox();
-  const target = await to.boundingBox();
-  if (!grip || !target) throw new Error("row not drawn");
-  const x = grip.x + grip.width / 2;
-  const { mouse } = gantt.page;
-  await mouse.move(x, grip.y + grip.height / 2);
-  await mouse.down();
-  await mouse.move(x, target.y + (where === "top" ? 3 : target.height + 6), {
-    steps: 10,
-  });
-  await expect(gantt.page.locator(".ksg-drop-line")).toBeVisible();
-  await mouse.up();
+// DESIGN.md「甘特视图」: Sprints are added, changed and deleted in a dialog;
+// tasks change Sprint when an admin drags them up or down.
+async function dragTo(gantt: Gantt, id: string, y: number) {
+  const bar = await gantt.bar(id).boundingBox();
+  if (!bar) throw new Error("bar not drawn");
+  await gantt.drag(gantt.bar(id), 0, "move", y - (bar.y + bar.height / 2));
 }
 
 test.describe("Sprints", () => {
@@ -37,7 +20,7 @@ test.describe("Sprints", () => {
       start: "2026-12-15",
       end: "2026-12-18",
     });
-    const gantt = await open("member");
+    const gantt = await open("owner");
     const page = gantt.page;
     const dialog = page.getByRole("dialog", { name: "Sprint", exact: true });
 
@@ -84,12 +67,10 @@ test.describe("Sprints", () => {
 
     await kaneo.sprint(project, "Sprint B", "2027-01-11", "2027-01-22");
     await page.reload();
-    await dragRow(
-      gantt,
-      "Work",
-      page.locator(".ksg-left-group").first(),
-      "below",
-    );
+    // Into Sprint A's empty row, just under its name.
+    const header = await page.locator(".ksg-left-group").first().boundingBox();
+    if (!header) throw new Error("Sprint not drawn");
+    await dragTo(gantt, task, header.y + header.height + 16);
     await expect
       .poll(async () => (await kaneo.plan(project)).membership[task])
       .toBe(sprint?.id);
@@ -106,7 +87,7 @@ test.describe("Sprints", () => {
     await expect(
       page.getByRole("button", { name: "Sprint A", exact: true }),
     ).toHaveCount(0);
-    await expect(gantt.box(task)).toBeVisible();
+    await expect(gantt.bar(task)).toBeVisible();
     const after = await kaneo.plan(project);
     expect(after.sprints.map((s) => s.name)).toEqual(["Sprint B"]);
     expect(after.membership[task]).toBeUndefined();
@@ -119,7 +100,7 @@ test.describe("Sprints", () => {
   }) => {
     await kaneo.sprint(project, "Later", "2027-01-11", "2027-01-22");
     await kaneo.sprint(project, "Sooner", "2026-12-14", "2026-12-25");
-    const gantt = await open("member");
+    const gantt = await open("owner");
     const names = gantt.page.locator(".ksg-left-group .ksg-link");
     await expect(names).toHaveText(["Sooner", "Later"]);
 
@@ -134,7 +115,7 @@ test.describe("Sprints", () => {
     expect((await kaneo.plan(project)).sprints).toHaveLength(2);
   });
 
-  test("rows move between Sprints and reorder by their grip", async ({
+  test("a task leaves its Sprint when dragged below the divider", async ({
     kaneo,
     project,
     open,
@@ -144,64 +125,34 @@ test.describe("Sprints", () => {
       start: "2026-12-14",
       end: "2026-12-16",
     });
-    const b = await kaneo.task(project, {
-      title: "Beta",
-      start: "2026-12-15",
-      end: "2026-12-17",
-    });
-    const loose = await kaneo.task(project, {
+    await kaneo.task(project, {
       title: "Gamma",
-      start: "2026-12-16",
+      start: "2026-12-14",
       end: "2026-12-18",
     });
-    const sprint = await kaneo.sprint(
-      project,
-      "Sprint 1",
-      "2026-12-14",
-      "2027-01-08",
-      [a, b],
-    );
-    const gantt = await open("member");
-    const page = gantt.page;
-    const row = (title: string) =>
-      page.locator(".ksg-left-item", { hasText: title });
-    const divider = page.locator(".ksg-left-divider");
-    // The plan is saved before the page redraws it. Wait for the redraw
-    // before the next drag, which aims at where rows are drawn.
-    const drawnAbove = (upper: Locator, lower: Locator) =>
-      expect
-        .poll(async () => {
-          const [u, l] = await Promise.all([
-            upper.boundingBox(),
-            lower.boundingBox(),
-          ]);
-          return Boolean(u && l && u.y < l.y);
-        })
-        .toBe(true);
-
-    // Beta above Alpha.
-    await dragRow(gantt, "Beta", row("Alpha"), "top");
-    await expect
-      .poll(async () =>
-        (await kaneo.plan(project)).order.filter((id) => id === a || id === b),
-      )
-      .toEqual([b, a]);
-    await drawnAbove(row("Beta"), row("Alpha"));
-
-    // Gamma into the Sprint, then Alpha out of it, below the divider.
-    await dragRow(gantt, "Gamma", row("Alpha"), "below");
-    await expect
-      .poll(async () => (await kaneo.plan(project)).membership[loose])
-      .toBe(sprint);
-    await drawnAbove(row("Gamma"), divider);
-    await dragRow(gantt, "Alpha", divider, "below");
+    await kaneo.sprint(project, "Sprint 1", "2026-12-14", "2027-01-08", [a]);
+    const gantt = await open("owner");
+    // The empty row under Gamma, below the divider.
+    const gamma = await gantt.page
+      .locator(".ksg-left-item", { hasText: "Gamma" })
+      .boundingBox();
+    if (!gamma) throw new Error("row not drawn");
+    await dragTo(gantt, a, gamma.y + gamma.height + 16);
     await expect
       .poll(async () => (await kaneo.plan(project)).membership[a])
       .toBeUndefined();
+    expect(await kaneo.dates(a)).toEqual({
+      start: "2026-12-14",
+      end: "2026-12-16",
+    });
+  });
 
-    // Dropping a row where it already is changes nothing.
-    const rev = (await kaneo.plan(project)).rev;
-    await dragRow(gantt, "Beta", row("Beta"), "top");
-    expect((await kaneo.plan(project)).rev).toBe(rev);
+  test("are for admins only", async ({ kaneo, project, open }) => {
+    await kaneo.sprint(project, "Sprint 1", "2026-12-14", "2027-01-08");
+    const gantt = await open("member");
+    await expect(gantt.button("Sprint")).toHaveCount(0);
+    await expect(gantt.page.locator(".ksg-left-group .ksg-link")).toHaveCount(
+      0,
+    );
   });
 });

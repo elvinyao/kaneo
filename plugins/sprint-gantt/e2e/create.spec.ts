@@ -1,8 +1,25 @@
+import type { Gantt } from "./gantt.js";
 import { expect, test } from "./fixtures.js";
 
-// DESIGN.md「在甘特上新建」: drag out a span on an empty row or inside a box.
-test.describe("creating by dragging", () => {
-  test("a new row in a Sprint, last in its order", async ({
+// DESIGN.md「在甘特上新建」: the toolbar form finds the first free row.
+async function create(
+  gantt: Gantt,
+  fill: { name: string; where?: string; days?: number; assignee?: string },
+) {
+  await gantt.button("Task").click();
+  const dialog = gantt.page.getByRole("dialog", { name: "New task" });
+  await dialog.getByLabel("Task name").fill(fill.name);
+  if (fill.where)
+    await dialog.getByLabel("Put in").selectOption({ label: fill.where });
+  if (fill.days) await dialog.getByLabel("Working days").fill(`${fill.days}`);
+  if (fill.assignee)
+    await dialog.getByLabel("Assignee").selectOption({ label: fill.assignee });
+  await dialog.getByRole("button", { name: "Create" }).click();
+  await expect(dialog).toHaveCount(0);
+}
+
+test.describe("creating from the toolbar", () => {
+  test("a task in today's Sprint, in the first row with room", async ({
     kaneo,
     project,
     open,
@@ -10,7 +27,7 @@ test.describe("creating by dragging", () => {
     const first = await kaneo.task(project, {
       title: "First",
       start: "2026-12-14",
-      end: "2026-12-18",
+      end: "2026-12-15",
     });
     const sprint = await kaneo.sprint(
       project,
@@ -19,45 +36,25 @@ test.describe("creating by dragging", () => {
       "2027-01-08",
       [first],
     );
-    const gantt = await open("member");
-    await gantt.calendarDays();
-
-    // The Sprint's handles sit on its first and last day's outer edges.
-    const from = await gantt.handle(sprint, "start").boundingBox();
-    const to = await gantt.handle(sprint, "end").boundingBox();
-    const row = await gantt.blank(sprint).boundingBox();
-    if (!from || !to || !row) throw new Error("Sprint not drawn");
-    const day = (to.x - from.x) / 26;
-    const x = (n: number) => from.x + from.width / 2 + (n + 0.5) * day;
-    const y = row.y + row.height / 2;
-    const { mouse } = gantt.page;
-    await mouse.move(x(2), y);
-    await mouse.down();
-    await mouse.move(x(3), y, { steps: 4 });
-    await expect(gantt.page.locator(".ksg-ghost")).toBeVisible();
-    await mouse.move(x(4), y, { steps: 4 });
-    await mouse.up();
+    const gantt = await open("owner");
+    await create(gantt, { name: "Second", days: 3, assignee: "佐藤 花子" });
 
     await expect.poll(async () => (await kaneo.tasks(project)).length).toBe(2);
     const created = (await kaneo.tasks(project)).find((t) => t.id !== first);
     if (!created) throw new Error("no task created");
-    expect(created).toMatchObject({ title: "New task", status: "to-do" });
+    expect(created).toMatchObject({ title: "Second" });
+    // From today, Tuesday, three working days; First is in the way.
     expect(await kaneo.dates(created.id)).toEqual({
-      start: "2026-12-16",
-      end: "2026-12-18",
+      start: "2026-12-15",
+      end: "2026-12-17",
     });
     const after = await kaneo.plan(project);
     expect(after.membership[created.id]).toBe(sprint);
-    expect(after.order.indexOf(created.id)).toBeGreaterThan(
-      after.order.indexOf(first),
-    );
-    // The new card opens for its title.
-    await expect(gantt.page).toHaveURL(
-      new RegExp(`taskId=${created.id}|/task/${created.id}`),
-    );
+    expect(after.rows[created.id]).toBe(1);
+    await expect(gantt.bar(created.id)).toBeVisible();
   });
 
-  test("a sub-task inside a box, within the box's dates", async ({
+  test("a sub-task in a free lane of its parent", async ({
     kaneo,
     project,
     open,
@@ -69,67 +66,34 @@ test.describe("creating by dragging", () => {
     });
     await kaneo.task(project, {
       title: "Kid",
-      start: "2026-12-14",
-      end: "2026-12-15",
+      start: "2026-12-15",
+      end: "2026-12-16",
       parent,
     });
-    const gantt = await open("member");
-    await gantt.calendarDays();
-
-    const box = await gantt.box(parent).boundingBox();
-    if (!box) throw new Error("box not drawn");
-    const day = box.width / 12;
-    const y = box.y + box.height - 8;
-    const { mouse } = gantt.page;
-    // From 12/21 to past the box's end: the new sub-task stops at 12/25.
-    await mouse.move(box.x + 7.5 * day, y);
-    await mouse.down();
-    await mouse.move(box.x + 14.5 * day, y, { steps: 8 });
-    await mouse.up();
+    const gantt = await open("owner");
+    await create(gantt, { name: "New kid", where: "Sub-task of Parent" });
 
     await expect(
       gantt.page.locator(`[data-hit=bar][data-container="${parent}"]`),
     ).toHaveCount(2);
     const created = (await kaneo.tasks(project)).find(
-      (t) => t.title === "New task",
+      (t) => t.title === "New kid",
     );
     if (!created) throw new Error("no sub-task created");
     expect(await kaneo.dates(created.id)).toEqual({
-      start: "2026-12-21",
-      end: "2026-12-25",
+      start: "2026-12-15",
+      end: "2026-12-15",
     });
+    expect((await kaneo.plan(project)).lanes[created.id]).toBe(1);
   });
 
-  test("a loose row below the Sprints", async ({ kaneo, project, open }) => {
-    await kaneo.task(project, {
-      title: "Loose",
-      start: "2026-12-14",
-      end: "2026-12-16",
-    });
-    const gantt = await open("member");
-    await gantt.calendarDays();
-    const row = await gantt.blank("").boundingBox();
-    const loose = await gantt.page
-      .locator("[data-hit=box]")
-      .first()
-      .boundingBox();
-    if (!row || !loose) throw new Error("rows not drawn");
-    const day = loose.width / 3;
-    const y = row.y + row.height / 2;
-    await gantt.page.mouse.move(loose.x + 1.5 * day, y);
-    await gantt.page.mouse.down();
-    await gantt.page.mouse.move(loose.x + 3.5 * day, y, { steps: 6 });
-    await gantt.page.mouse.up();
-
-    await expect.poll(async () => (await kaneo.tasks(project)).length).toBe(2);
-    const created = (await kaneo.tasks(project)).find(
-      (t) => t.title === "New task",
-    );
+  test("a task below the Sprints", async ({ kaneo, project, open }) => {
+    await kaneo.sprint(project, "Later", "2027-01-11", "2027-02-05");
+    const gantt = await open("owner");
+    await create(gantt, { name: "Loose", where: "No Sprint" });
+    await expect.poll(async () => (await kaneo.tasks(project)).length).toBe(1);
+    const [created] = await kaneo.tasks(project);
     if (!created) throw new Error("no task created");
-    expect(await kaneo.dates(created.id)).toEqual({
-      start: "2026-12-15",
-      end: "2026-12-17",
-    });
     expect((await kaneo.plan(project)).membership[created.id]).toBeUndefined();
   });
 });

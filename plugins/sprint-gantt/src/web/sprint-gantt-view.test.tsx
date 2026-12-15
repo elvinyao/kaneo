@@ -1,10 +1,12 @@
 // @vitest-environment jsdom
 import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vite-plus/test";
+import { NO_WORK, WORK_PALETTE } from "./colors.js";
 import {
   addSprint,
   openGantt,
   renderGantt,
+  select,
   shape,
   setupGanttTests,
 } from "./test-gantt.js";
@@ -14,19 +16,24 @@ setupGanttTests();
 
 const P = `/projects/${PROJECT}`;
 
-const rows = () =>
-  [...document.querySelectorAll(".ksg-left > div")].map(
-    (el) => el.className.split(" ")[0]?.replace("ksg-left-", "") ?? "",
+const leftRows = () =>
+  [...document.querySelectorAll(".ksg-left-item")].map((row) =>
+    [...row.children].map((cell) => cell.textContent),
   );
 
 describe("gantt rows", () => {
-  it("stacks Sprints by date with their rows, and the rest below a divider", async () => {
+  it("stacks Sprints by date, lets tasks share a row, and lists them on the left", async () => {
     const host = fakeHost({
+      role: "owner",
       tasks: [
-        task("theme", "2026-12-14", "2027-01-08"),
-        task("adhoc", "2026-12-15", "2026-12-16"),
-        task("loose", "2026-12-16", "2026-12-18"),
+        task("theme", "2026-12-14", "2027-01-08", { assigneeName: "Sato" }),
+        task("kid", "2026-12-15", "2026-12-16"),
+        task("adhoc", "2027-01-11", "2027-01-12"),
+        task("fix", "2027-01-12", "2027-01-12"),
+        task("one", "2026-12-14", "2026-12-15"),
+        task("two", "2026-12-17", "2026-12-18", { assigneeName: "Abe" }),
       ],
+      relations: [subtask("theme", "kid"), subtask("adhoc", "fix")],
       kinds: { theme: "テーマ", adhoc: "一時タスク" },
     });
     await addSprint(host, "Later", "2027-01-11", "2027-02-05", ["adhoc"]);
@@ -37,50 +44,86 @@ describe("gantt rows", () => {
       (g) => g.textContent,
     );
     expect(names).toEqual(["Now", "Later"]);
-    expect(rows()).toEqual([
-      "header",
-      "group",
-      "item",
-      "group",
-      "item",
-      "divider",
-      "item",
+    // Name, assignee and working days; one and two do not overlap.
+    expect(leftRows()).toEqual([
+      ["theme", "Sato", "19"],
+      // 1/11 is 成人の日.
+      ["adhoc", "—", "1"],
+      ["one／two", "—／Abe", "2／2"],
     ]);
+    expect(document.querySelector(".ksg-left-divider")).not.toBeNull();
     expect(shape("box", "theme").getAttribute("class")).toContain(
       "ksg-box--theme",
     );
     expect(shape("box", "adhoc").getAttribute("class")).toContain(
       "ksg-box--adhoc",
     );
-    expect(shape("box", "loose").getAttribute("class")).toContain(
-      "ksg-box--other",
-    );
+    expect(shape("bar", "kid").dataset.container).toBe("theme");
+    // Editors get an empty row at the bottom of each group to drop into.
+    expect(document.querySelectorAll(".ksg-left-item")).toHaveLength(3);
   });
 
-  it("colours bars by status, marks late ones, and shows the assignee", async () => {
-    fakeHost({
+  it("colours bars by 作業, draws the assignee's line and marks state", async () => {
+    const host = fakeHost({
       tasks: [
         task("late", "2026-12-01", "2026-12-10"),
         task("done", "2026-12-01", "2026-12-10", { status: "done" }),
         task("doing", "2026-12-14", "2027-01-20", {
           status: "in-progress",
+          assigneeId: "u1",
           assigneeName: "Sato Ken",
         }),
       ],
+      works: { doing: "準備", late: "gone" },
+      workOptions: ["調査", "準備"],
+    });
+    await host.server.call("owner", "PUT", "/workspaces/ws1/colors/u1", {
+      color: "#123456",
     });
     await openGantt("late");
-    const barClass = (id: string) =>
-      shape("bar", id).closest("g")?.getAttribute("class");
-    expect(barClass("late")).toBe("ksg-bar ksg-bar--late");
-    expect(barClass("done")).toBe("ksg-bar ksg-bar--done");
-    expect(barClass("doing")).toBe("ksg-bar ksg-bar--doing");
-    expect(shape("bar", "doing").closest("g")?.textContent).toContain("SK");
+    const group = (id: string) => shape("bar", id).closest("g");
+    expect(group("late")?.getAttribute("class")).toBe("ksg-bar ksg-bar--late");
+    expect(group("done")?.getAttribute("class")).toBe("ksg-bar ksg-bar--done");
+    expect(group("doing")?.getAttribute("class")).toBe("ksg-bar ksg-bar--open");
+    expect(shape("bar", "doing").getAttribute("fill")).toBe(WORK_PALETTE[1]);
+    expect(shape("bar", "late").getAttribute("fill")).toBe(WORK_PALETTE[0]);
+    expect(shape("bar", "done").getAttribute("fill")).toBe(NO_WORK);
+    expect(
+      group("doing")?.querySelector(".ksg-owner")?.getAttribute("fill"),
+    ).toBe("#123456");
+    expect(group("late")?.querySelector(".ksg-owner")).toBeNull();
     expect(shape("bar", "doing").textContent).toBe(
-      "doing  12/14–1/20  Sato Ken",
+      "doing  12/14–1/20  26d  Sato Ken",
+    );
+    expect(group("doing")?.querySelector(".ksg-bar-days")?.textContent).toBe(
+      "26d",
     );
   });
 
-  it("folds a Sprint and opens a row's sub-tasks, per user", async () => {
+  it("hatches canceled tasks and heads a box with its owner and days", async () => {
+    fakeHost({
+      tasks: [
+        task("p", "2026-12-14", "2026-12-18", { assigneeId: "u1" }),
+        task("k", "2026-12-15", "2026-12-15", { status: "canceled" }),
+        task("q", "2026-12-14", "2026-12-18"),
+        task("x", "2026-12-15", "2026-12-15"),
+      ],
+      relations: [subtask("p", "k"), subtask("q", "x")],
+      columns: [
+        { id: "c1", name: "Open", slug: "open", isFinal: false },
+        { id: "c2", name: "Done", slug: "done", isFinal: true },
+        { id: "c3", name: "Canceled", slug: "canceled", isFinal: true },
+      ],
+    });
+    await openGantt("p");
+    expect(document.querySelectorAll(".ksg-hatch")).toHaveLength(1);
+    const heads = [...document.querySelectorAll(".ksg-box-head")];
+    expect(heads.map((h) => h.textContent)).toEqual(["p  5d", "q  5d"]);
+    expect(heads[0]?.querySelector("circle")).not.toBeNull();
+    expect(heads[1]?.querySelector("circle")).toBeNull();
+  });
+
+  it("folds a Sprint, per user", async () => {
     const host = fakeHost({
       tasks: [
         task("parent", "2026-12-14", "2026-12-31"),
@@ -90,20 +133,13 @@ describe("gantt rows", () => {
     });
     await addSprint(host, "S", "2026-12-14", "2026-12-31", ["parent"]);
     const view = await openGantt("S");
-
-    fireEvent.click(
-      screen.getByRole("button", { name: "parent", expanded: false }),
-    );
-    expect(screen.getByRole("button", { name: "kid" })).toBeTruthy();
-    expect(rows()).toContain("kid");
-    fireEvent.click(screen.getByRole("button", { name: "kid" }));
-    expect(host.openTask).toHaveBeenCalledWith("kid");
+    expect(screen.getByRole("button", { name: "parent" })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "S", expanded: true }));
     expect(screen.queryAllByRole("button", { name: "parent" })).toEqual([]);
     expect(
       JSON.parse(
         window.localStorage.getItem(
-          "kaneo-sprint-gantt:user-member:ws1:collapsed",
+          "kaneo-sprint-gantt:user-owner:ws1:collapsed",
         ) ?? "[]",
       ),
     ).toHaveLength(1);
@@ -112,11 +148,7 @@ describe("gantt rows", () => {
     await openGantt("S");
     expect(screen.queryAllByRole("button", { name: "parent" })).toEqual([]);
     fireEvent.click(screen.getByRole("button", { name: "S", expanded: false }));
-    expect(screen.getByRole("button", { name: "kid" })).toBeTruthy();
-    fireEvent.click(
-      screen.getByRole("button", { name: "parent", expanded: true }),
-    );
-    expect(screen.queryByRole("button", { name: "kid" })).toBeNull();
+    expect(screen.getByRole("button", { name: "parent" })).toBeTruthy();
   });
 
   it("says so when the gantt cannot load", async () => {
@@ -137,7 +169,7 @@ describe("scales and settings", () => {
     expect(pressed()).toEqual(["Week"]);
     fireEvent.click(screen.getByRole("button", { name: "Month" }));
     expect(
-      window.localStorage.getItem("kaneo-sprint-gantt:user-member:ws1:scale"),
+      window.localStorage.getItem("kaneo-sprint-gantt:user-owner:ws1:scale"),
     ).toBe('"month"');
     view.unmount();
 
@@ -149,7 +181,7 @@ describe("scales and settings", () => {
 
   it("starts from the defaults for another user", async () => {
     window.localStorage.setItem(
-      "kaneo-sprint-gantt:user-member:ws1:scale",
+      "kaneo-sprint-gantt:user-owner:ws1:scale",
       '"month"',
     );
     fakeHost({
@@ -172,7 +204,7 @@ describe("scales and settings", () => {
     ).toBe('"day"');
   });
 
-  it("hides or shades weekends and holidays in the day view only", async () => {
+  it("hides weekends and holidays separately, in the day view only", async () => {
     const host = fakeHost({ tasks: [task("a", "2026-12-14", "2026-12-18")] });
     await host.server.call("owner", "PUT", "/workspaces/ws1/holidays/company", {
       holidays: [{ date: "2026-12-28", name: "年末休暇" }],
@@ -181,89 +213,55 @@ describe("scales and settings", () => {
     expect(screen.queryByRole("checkbox")).toBeNull();
 
     fireEvent.click(screen.getByRole("button", { name: "Day" }));
-    const hide = screen.getByRole("checkbox", {
-      name: "Hide weekends and holidays",
-    });
-    expect((hide as HTMLInputElement).checked).toBe(true);
+    const weekends = screen.getByRole("checkbox", { name: "Hide weekends" });
+    const holidays = screen.getByRole("checkbox", { name: "Hide holidays" });
+    expect((weekends as HTMLInputElement).checked).toBe(true);
+    expect((holidays as HTMLInputElement).checked).toBe(true);
     expect(document.querySelectorAll(".ksg-gap").length).toBeGreaterThan(0);
     expect(document.querySelector(".ksg-weekend")).toBeNull();
+    expect(document.querySelector(".ksg-holiday")).toBeNull();
 
-    fireEvent.click(hide);
-    expect(document.querySelector(".ksg-gap")).toBeNull();
+    fireEvent.click(weekends);
     expect(document.querySelectorAll(".ksg-weekend").length).toBeGreaterThan(0);
-    // 12/28 from the company list and 1/1 from the built-in list.
-    expect(document.querySelectorAll(".ksg-holiday")).toHaveLength(3);
+    expect(document.querySelector(".ksg-holiday")).toBeNull();
+    fireEvent.click(holidays);
+    expect(document.querySelector(".ksg-gap")).toBeNull();
+    expect(document.querySelectorAll(".ksg-holiday").length).toBeGreaterThan(1);
   });
 
-  it("pages through time and comes back to today", async () => {
+  it("opens on today in the middle and scrolls a screen at a time", async () => {
+    vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(500);
     fakeHost({ tasks: [task("a", "2026-12-14", "2026-12-18")] });
     await openGantt("a");
-    const todayLine = () => document.querySelector(".ksg-today");
-    expect(todayLine()).not.toBeNull();
+    const canvas = document.querySelector(".ksg-canvas") as HTMLElement;
+    // Today, 12/15, is 141 days after 7/27, 10px a day.
+    await waitFor(() => expect(canvas.scrollLeft).toBe(1410 - 250));
     fireEvent.click(screen.getByRole("button", { name: "Next" }));
-    console.log(
-      "DBG",
-      document.querySelector(".ksg-today")?.outerHTML,
-      document.querySelector(".ksg-tick")?.textContent,
-    );
-    expect(todayLine()).toBeNull();
+    expect(canvas.scrollLeft).toBe(1160 + 400);
+    fireEvent.click(screen.getByRole("button", { name: "Previous" }));
+    fireEvent.click(screen.getByRole("button", { name: "Previous" }));
+    expect(canvas.scrollLeft).toBe(1160 - 400);
     fireEvent.click(screen.getByRole("button", { name: "Today" }));
-    expect(todayLine()).not.toBeNull();
-    // Pages overlap, so today is still in sight one page back.
-    fireEvent.click(screen.getByRole("button", { name: "Previous" }));
-    expect(todayLine()).not.toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Previous" }));
-    expect(todayLine()).toBeNull();
-    // Changing the scale also comes back to today.
+    expect(canvas.scrollLeft).toBe(1160);
+
+    // Today stays in the middle when the scale or the hidden days change.
+    const offset = () =>
+      Number(document.querySelector(".ksg-today")?.getAttribute("x1")) -
+      canvas.scrollLeft;
     fireEvent.click(screen.getByRole("button", { name: "Day" }));
-    expect(todayLine()).not.toBeNull();
-  });
-});
-
-describe("who may change what", () => {
-  it("lets viewers look and open cards, nothing more", async () => {
-    const host = fakeHost({
-      role: "viewer",
-      tasks: [task("a", "2026-12-14", "2026-12-18")],
-    });
-    await addSprint(host, "S", "2026-12-14", "2026-12-31", ["a"]);
-    await openGantt("a");
-    expect(screen.queryByRole("button", { name: /Sprint/ })).toBeNull();
-    expect(screen.queryByRole("button", { name: "Move a" })).toBeNull();
-    expect(screen.queryByRole("button", { name: "Status colours" })).toBeNull();
-    expect(document.querySelector("[data-hit=blank]")).toBeNull();
-    expect(document.querySelector("[data-hit=handle]")).toBeNull();
-    expect(screen.getByText("S").tagName).toBe("SPAN");
-
-    const bar = shape("bar", "a");
-    fireEvent.pointerDown(bar, { clientX: 1, button: 0 });
-    fireEvent.pointerUp(bar.closest("svg") as Element);
-    expect(host.openTask).toHaveBeenCalledWith("a");
-    fireEvent.click(screen.getByRole("button", { name: "a" }));
-    expect(host.openTask).toHaveBeenCalledTimes(2);
-    const versions = await host.server.call("viewer", "GET", `${P}/versions`);
-    expect(versions.body).toEqual([]);
+    await waitFor(() => expect(offset()).toBe(250 + 14));
+    const hidden = canvas.scrollLeft;
+    fireEvent.click(screen.getByRole("checkbox", { name: "Hide weekends" }));
+    await waitFor(() => expect(canvas.scrollLeft).not.toBe(hidden));
+    expect(offset()).toBe(250 + 14);
+    vi.restoreAllMocks();
   });
 
-  it("saves one daily snapshot when an editor opens the gantt", async () => {
-    const host = fakeHost({ tasks: [task("a", "2026-12-14", "2026-12-18")] });
-    await openGantt("a");
-    await waitFor(async () => {
-      const versions = await host.server.call("member", "GET", `${P}/versions`);
-      expect(versions.body.map((v: { id: string }) => v.id)).toEqual([
-        "daily-2026-12-15",
-      ]);
-    });
-  });
-});
-
-describe("small things that must not get in the way", () => {
-  it("shows the gantt even when the daily snapshot cannot be saved", async () => {
-    const host = fakeHost({ tasks: [task("a", "2026-12-14", "2026-12-18")] });
-    host.fail(`PUT ${P}/versions/daily`);
-    await openGantt("a");
-    await waitFor(() => expect(host.toast.error).not.toHaveBeenCalled());
-    expect(screen.getAllByRole("button", { name: "a" })).toHaveLength(1);
+  it("ignores paging until the gantt has loaded", async () => {
+    fakeHost({ projectLoading: true });
+    renderGantt();
+    fireEvent.click(await screen.findByRole("button", { name: "Next" }));
+    expect(document.querySelector(".ksg-canvas")).toBeNull();
   });
 
   it("draws today's line on the gap when today is a hidden weekend", async () => {
@@ -276,5 +274,62 @@ describe("small things that must not get in the way", () => {
       g.getAttribute("x1"),
     );
     expect(gap).toContain(line?.getAttribute("x1"));
+  });
+});
+
+describe("who may change what", () => {
+  for (const role of ["viewer", "member"] as const) {
+    it(`lets a ${role} look, select and open cards, nothing more`, async () => {
+      const host = fakeHost({
+        role,
+        tasks: [task("a", "2026-12-14", "2026-12-18")],
+      });
+      await addSprint(host, "S", "2026-12-14", "2026-12-31", ["a"]);
+      await openGantt("a");
+      for (const name of [/Task/, /Sprint/, "Status colours"])
+        expect(screen.queryByRole("button", { name })).toBeNull();
+      expect(document.querySelector("[data-hit=handle]")).toBeNull();
+      expect(screen.getByText("S").tagName).toBe("SPAN");
+      // Only the empty rows editors drop into are missing.
+      expect(document.querySelectorAll(".ksg-left-item")).toHaveLength(1);
+
+      select(shape("bar", "a"));
+      expect(shape("bar", "a").closest("g")?.getAttribute("class")).toContain(
+        "ksg-selected",
+      );
+      expect(document.querySelector("[data-hit=handle]")).toBeNull();
+      fireEvent.doubleClick(shape("bar", "a"));
+      expect(host.openTask).toHaveBeenCalledWith("a");
+      fireEvent.click(screen.getByRole("button", { name: "a" }));
+      expect(host.openTask).toHaveBeenCalledTimes(2);
+    });
+  }
+
+  it("gives admins the editing controls", async () => {
+    fakeHost({ role: "owner", tasks: [task("a", "2026-12-14", "2026-12-18")] });
+    await openGantt("a");
+    for (const name of ["Task", "Sprint", "Status colours", "Colours"])
+      expect(screen.getByRole("button", { name })).toBeTruthy();
+    select(shape("bar", "a"));
+    expect(document.querySelectorAll("[data-hit=handle]")).toHaveLength(2);
+  });
+
+  it("saves one daily snapshot when an editor opens the gantt", async () => {
+    const host = fakeHost({ tasks: [task("a", "2026-12-14", "2026-12-18")] });
+    await openGantt("a");
+    await waitFor(async () => {
+      const versions = await host.server.call("member", "GET", `${P}/versions`);
+      expect(versions.body.map((v: { id: string }) => v.id)).toEqual([
+        "daily-2026-12-15",
+      ]);
+    });
+  });
+
+  it("shows the gantt even when the daily snapshot cannot be saved", async () => {
+    const host = fakeHost({ tasks: [task("a", "2026-12-14", "2026-12-18")] });
+    host.fail(`PUT ${P}/versions/daily`);
+    await openGantt("a");
+    await waitFor(() => expect(host.toast.error).not.toHaveBeenCalled());
+    expect(screen.getAllByRole("button", { name: "a" })).toHaveLength(1);
   });
 });

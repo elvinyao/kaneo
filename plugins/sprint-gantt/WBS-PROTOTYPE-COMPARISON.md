@@ -140,3 +140,23 @@
   - `Esc`：取消选中。
   - 改日期和换行的键只有 admin 能用；其他人只能用 `Enter` 和 `Esc`。规则和拖动一样，出框或重叠时不动，被卡住的框高亮。
 - **子 task 的顺序只在甘特里有效**。Kaneo 的卡片详情按添加的先后列出子 task，不能调整顺序，插件也改不了那个列表。所以甘特里排的行，不会影响卡片详情里的顺序。
+
+## 7. 实现前定的（2026-12-15）
+
+| 问题 | 结论 |
+|---|---|
+| 行的展开 | 去掉。子 task 始终按指定的行显示；Sprint 的折叠保留 |
+| member 的其他修改 | 全部只有 admin：建和改 Sprint、一键收回、从历史恢复、保存命名版本。member 能看甘特和历史、双击打开卡片、改自己的个人颜色 |
+| 外部修改造成同一行重叠 | 后来的那个只在显示上挤到第一个放得下的行，不自动保存 |
+| 「作業」字段 | 不必填，没填的条形显示灰色 |
+
+数据和接口：
+
+- plan 里加 `rows`（テーマ / 一時タスク 在所属 Sprint 里的第几行）、`lanes`（子 task 在父 task 里的第几行）、`workColors`（「作業」各选项的颜色），去掉 `order`。旧的 `order` 读出时换算成 `rows`，每个占一行，顺序不变。
+- 没有保存位置的 task（例如在看板里新建的）显示时自动放进第一个放得下的行。
+- admin 看到每个 Sprint 和最下面的组各多一个空行，作为上下拖动的目标；这一行一直在，拖动途中布局不会变。
+- 新接口 `PUT /projects/:projectId/arrangement` 一次保存归属、`rows` 和 `lanes`，取代 `/order` 和 `/membership/:taskId`。只有 admin。
+- 新接口 `PUT /projects/:projectId/work-colors`，只有 admin。
+- 个人颜色每人一个键 `color:<userId>`（按工作区），互不覆盖：`GET /workspaces/:workspaceId/colors` 一次读出全部；`PUT .../colors/me` 改自己的，工作区成员都能用；`PUT .../colors/:userId` 改别人的，只有 admin。
+- Sprint 的新建、修改、删除和保存命名版本改成只有 admin。
+- 工数一律去掉周末和假日计算，和「隐藏周末」「隐藏假日」两个显示开关无关。

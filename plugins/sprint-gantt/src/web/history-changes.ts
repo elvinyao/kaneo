@@ -1,13 +1,7 @@
 import type { PluginTask } from "@kaneo/plugin-sdk/web";
 import { dayFromYmd, isoFromDay, ymdFromDay } from "../shared/day.js";
 import type { ChangeSpan, TaskState, Version } from "../shared/history.js";
-import type { Bar, Model } from "./model.js";
-
-const bars = (m: Model): Bar[] =>
-  [...m.frames.flatMap((f) => f.items), ...m.loose].flatMap((item) => [
-    item,
-    ...item.kids,
-  ]);
+import { allBars as bars, type Bar, type Model } from "./model.js";
 
 const span = (b: Bar) => ({
   start: ymdFromDay(b.start),

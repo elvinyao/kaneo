@@ -1,5 +1,5 @@
 // What jsdom leaves out and the gantt needs: modal dialogs, a container
-// width, pointer capture, and element boxes. SVG shapes report the box their
+// width, pointer capture, scrolling, and element boxes. SVG shapes report the box their
 // x/y/width/height attributes draw; everything else sits at the origin.
 export function installDom(width = 1280) {
   const proto = HTMLDialogElement.prototype;
@@ -25,6 +25,12 @@ export function installDom(width = 1280) {
   };
 
   Element.prototype.setPointerCapture = () => {};
+  Element.prototype.scrollBy = function scrollBy(
+    this: Element,
+    options?: ScrollToOptions | number,
+  ) {
+    if (typeof options === "object") this.scrollLeft += options.left ?? 0;
+  };
   Element.prototype.getBoundingClientRect = function box(this: Element) {
     const n = (name: string) => Number(this.getAttribute(name) ?? 0);
     const shape = this.tagName.toLowerCase() === "rect";

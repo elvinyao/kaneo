@@ -5,7 +5,7 @@ import type {
   Version,
   VersionMeta,
 } from "../shared/history.js";
-import type { Plan } from "../shared/plan.js";
+import { normalizePlan, type Plan } from "../shared/plan.js";
 import type { Kaneo } from "./context.js";
 import { withLock } from "./lock.js";
 
@@ -47,7 +47,18 @@ export function historyStore(
         prefix: logPrefix(projectId, day),
         limit: 1000,
       })
-    ).map((e) => e.value);
+    ).map(({ value }) =>
+      // Entries saved before rows existed carry a row order instead.
+      value.plan
+        ? {
+            ...value,
+            plan: {
+              before: normalizePlan(value.plan.before),
+              after: normalizePlan(value.plan.after),
+            },
+          }
+        : value,
+    );
 
   return {
     entries,
@@ -94,7 +105,8 @@ export function historyStore(
     },
 
     async version(projectId: string, id: string): Promise<Version | undefined> {
-      return storage.get<Version>(versionKey(projectId, id));
+      const version = await storage.get<Version>(versionKey(projectId, id));
+      return version && { ...version, plan: normalizePlan(version.plan) };
     },
 
     // Saves a version; a daily snapshot is written once per Tokyo day.

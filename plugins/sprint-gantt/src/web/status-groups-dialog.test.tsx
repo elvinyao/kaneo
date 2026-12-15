@@ -21,7 +21,7 @@ const selects = (dialog: HTMLElement) =>
 
 describe("status colours", () => {
   it("are for admins only", async () => {
-    fakeHost({ tasks });
+    fakeHost({ role: "member", tasks });
     await openGantt("a");
     expect(screen.queryByRole("button", { name: "Status colours" })).toBeNull();
   });
@@ -31,7 +31,7 @@ describe("status colours", () => {
     await openGantt("a");
     const barClass = () =>
       shape("bar", "a").closest("g")?.getAttribute("class");
-    expect(barClass()).toBe("ksg-bar ksg-bar--doing");
+    expect(barClass()).toBe("ksg-bar ksg-bar--open");
 
     const dialog = open();
     expect(selects(dialog)).toEqual(["todo", "doing", "done"]);

@@ -19,12 +19,16 @@ export const kindsKey = (projectId: string) =>
   [...root, "kinds", projectId] as const;
 export const holidaysKey = (workspaceId: string) =>
   [...root, "holidays", workspaceId] as const;
+export const colorsKey = (workspaceId: string) =>
+  [...root, "colors", workspaceId] as const;
 
 // The project field that tells テーマ from 一時タスク.
 export const KIND_FIELD = "種別";
+// The project field (a dropdown) whose value colours a bar.
+export const WORK_FIELD = "作業";
 
 type FieldValue = { taskId: string; fieldId: string; value: string | null };
-type FieldDefinition = { id: string; name: string };
+type FieldDefinition = { id: string; name: string; options?: string[] | null };
 type Capabilities = { updateTasks: boolean; manageSettings: boolean };
 type Member = { id: string; name: string };
 
@@ -47,13 +51,20 @@ export function useGanttData(workspaceId: string, projectId: string) {
         kaneo.get<FieldDefinition[]>(`/custom-field/project/${projectId}`),
         kaneo.get<FieldValue[]>(`/custom-field/project/${projectId}/values`),
       ]);
-      const field = fields.find((f) => f.name === KIND_FIELD) ?? null;
-      const byTask = new Map(
-        values
-          .filter((v) => v.fieldId === field?.id && v.value)
-          .map((v) => [v.taskId, v.value as string]),
-      );
-      return { fieldId: field?.id ?? null, byTask };
+      const read = (name: string) => {
+        const field = fields.find((f) => f.name === name) ?? null;
+        const byTask = new Map(
+          values
+            .filter((v) => v.fieldId === field?.id && v.value)
+            .map((v) => [v.taskId, v.value as string]),
+        );
+        return {
+          fieldId: field?.id ?? null,
+          options: field?.options ?? [],
+          byTask,
+        };
+      };
+      return { kind: read(KIND_FIELD), work: read(WORK_FIELD) };
     },
   });
   const plan = useQuery({
@@ -63,6 +74,11 @@ export function useGanttData(workspaceId: string, projectId: string) {
   const holidays = useQuery({
     queryKey: holidaysKey(workspaceId),
     queryFn: () => api.get<Holidays>(`/workspaces/${workspaceId}/holidays`),
+  });
+  const colors = useQuery({
+    queryKey: colorsKey(workspaceId),
+    queryFn: () =>
+      api.get<Record<string, string>>(`/workspaces/${workspaceId}/colors`),
   });
   const capabilities = useQuery({
     queryKey: [...root, "capabilities", workspaceId],
@@ -86,8 +102,14 @@ export function useGanttData(workspaceId: string, projectId: string) {
     allTasks: view.allTasks,
     columns: project.data?.columns ?? [],
     relations: links,
-    kinds: kinds.data?.byTask ?? new Map<string, string>(),
-    kindFieldId: kinds.data?.fieldId ?? null,
+    kinds: kinds.data?.kind.byTask ?? new Map<string, string>(),
+    kindFieldId: kinds.data?.kind.fieldId ?? null,
+    works: kinds.data?.work.byTask ?? new Map<string, string>(),
+    work: {
+      fieldId: kinds.data?.work.fieldId ?? null,
+      options: kinds.data?.work.options ?? [],
+    },
+    colors: colors.data ?? {},
     plan: plan.data,
     holidays: holidays.data ?? { statutory: [], company: [] },
     members: members.data ?? new Map<string, string>(),

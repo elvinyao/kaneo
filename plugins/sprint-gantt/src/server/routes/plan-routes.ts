@@ -1,11 +1,11 @@
 import type { PluginEnv } from "@kaneo/plugin-sdk/server";
 import type { Context } from "hono";
 import {
-  membershipInput,
-  orderInput,
+  arrangementInput,
   restoreInput,
   sprintInput,
   statusGroupsInput,
+  workColorsInput,
 } from "../../shared/plan.js";
 import type { Kaneo } from "../context.js";
 import { historyStore } from "../history-store.js";
@@ -15,7 +15,6 @@ import { invalid, parse, planResponse } from "./parse.js";
 export function registerPlanRoutes(kaneo: Kaneo) {
   const { routes, guard } = kaneo;
   const canRead = guard.project("projectId", { project: ["read"] });
-  const canEdit = guard.project("projectId", { task: ["update"] });
   const canAdmin = guard.project("projectId", {
     workspace: ["manage_settings"],
   });
@@ -29,7 +28,7 @@ export function registerPlanRoutes(kaneo: Kaneo) {
     c.json(await store(c).read(project(c))),
   );
 
-  routes.post("/projects/:projectId/sprints", canEdit, async (c) => {
+  routes.post("/projects/:projectId/sprints", canAdmin, async (c) => {
     const input = await parse(c, sprintInput);
     if (!input) return invalid(c);
     const { rev, ...fields } = input;
@@ -41,7 +40,7 @@ export function registerPlanRoutes(kaneo: Kaneo) {
     return planResponse(c, update, true);
   });
 
-  routes.put("/projects/:projectId/sprints/:sprintId", canEdit, async (c) => {
+  routes.put("/projects/:projectId/sprints/:sprintId", canAdmin, async (c) => {
     const input = await parse(c, sprintInput);
     if (!input) return invalid(c);
     const { rev, ...fields } = input;
@@ -61,7 +60,7 @@ export function registerPlanRoutes(kaneo: Kaneo) {
 
   routes.delete(
     "/projects/:projectId/sprints/:sprintId",
-    canEdit,
+    canAdmin,
     async (c) => {
       const rev = Number(c.req.query("rev"));
       if (!Number.isInteger(rev)) return invalid(c);
@@ -81,36 +80,17 @@ export function registerPlanRoutes(kaneo: Kaneo) {
     },
   );
 
-  routes.put(
-    "/projects/:projectId/membership/:taskId",
-    guard.task("taskId", { task: ["update"] }, { projectParam: "projectId" }),
-    async (c) => {
-      const input = await parse(c, membershipInput);
-      if (!input) return invalid(c);
-      const taskId = c.req.param("taskId");
-      const update = await store(c).update(project(c), input.rev, (plan) => {
-        if (
-          input.sprintId !== null &&
-          !plan.sprints.some((s) => s.id === input.sprintId)
-        ) {
-          return null;
-        }
-        const membership = { ...plan.membership };
-        if (input.sprintId) membership[taskId] = input.sprintId;
-        else delete membership[taskId];
-        return { ...plan, membership, order: input.order ?? plan.order };
-      });
-      return planResponse(c, update);
-    },
-  );
-
-  routes.put("/projects/:projectId/order", canEdit, async (c) => {
-    const input = await parse(c, orderInput);
+  routes.put("/projects/:projectId/arrangement", canAdmin, async (c) => {
+    const input = await parse(c, arrangementInput);
     if (!input) return invalid(c);
-    const update = await store(c).update(project(c), input.rev, (plan) => ({
-      ...plan,
-      order: input.order,
-    }));
+    const { rev, ...arrangement } = input;
+    const update = await store(c).update(project(c), rev, (plan) => {
+      const sprints = new Set(plan.sprints.map((s) => s.id));
+      const known = Object.values(arrangement.membership).every((id) =>
+        sprints.has(id),
+      );
+      return known ? { ...plan, ...arrangement } : null;
+    });
     return planResponse(c, update);
   });
 
@@ -124,8 +104,18 @@ export function registerPlanRoutes(kaneo: Kaneo) {
     return planResponse(c, update);
   });
 
-  // Sprints, membership and row order come back from a version; the status
-  // mapping is configuration and stays as it is now.
+  routes.put("/projects/:projectId/work-colors", canAdmin, async (c) => {
+    const input = await parse(c, workColorsInput);
+    if (!input) return invalid(c);
+    const update = await store(c).update(project(c), input.rev, (plan) => ({
+      ...plan,
+      workColors: input.colors,
+    }));
+    return planResponse(c, update);
+  });
+
+  // Sprints and where each task sits come back from a version; the status
+  // mapping and colours are configuration and stay as they are now.
   routes.post("/projects/:projectId/plan/restore", canAdmin, async (c) => {
     const input = await parse(c, restoreInput);
     if (!input) return invalid(c);
@@ -136,7 +126,8 @@ export function registerPlanRoutes(kaneo: Kaneo) {
       ...plan,
       sprints: version.plan.sprints,
       membership: version.plan.membership,
-      order: version.plan.order,
+      rows: version.plan.rows,
+      lanes: version.plan.lanes,
     }));
     return planResponse(c, update);
   });

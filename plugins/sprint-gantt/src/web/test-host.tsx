@@ -16,7 +16,7 @@ import { fakeKaneo, type Role, WORKSPACE } from "../server/fake-kaneo.js";
 import { registerRoutes } from "../server/routes/index.js";
 import type { Relation } from "./model.js";
 import { translations } from "./translations.js";
-import { KIND_FIELD } from "./use-gantt-data.js";
+import { KIND_FIELD, WORK_FIELD } from "./use-gantt-data.js";
 
 export const PROJECT = "p1";
 export { WORKSPACE };
@@ -88,6 +88,10 @@ type Options = {
   relations?: Relation[];
   // 種別 per task; the field exists only when this is given.
   kinds?: Record<string, string>;
+  // 作業 per task, and the field's options; the field exists only when the
+  // options are given.
+  works?: Record<string, string>;
+  workOptions?: string[];
   columns?: PluginProjectColumn[];
   members?: { id: string; name: string }[];
 };
@@ -98,8 +102,9 @@ export type Host = {
   openTask: Mock<(taskId: string) => void>;
   updateTask: Mock<(id: string, changes: TaskChanges) => Promise<void>>;
   relations: Relation[];
-  // 種別 per task, including tasks created in the test.
+  // 種別 and 作業 per task, including tasks created in the test.
   kinds: Map<string, string>;
+  works: Map<string, string>;
   projectView: { isLoading: boolean; error: Error | null };
   tasks(): PluginTask[];
   fail(key: string): void;
@@ -109,9 +114,10 @@ export type Host = {
 export function fakeHost(options: Options = {}): Host {
   const server = fakeKaneo();
   registerRoutes(server.kaneo);
-  const role = options.role ?? "member";
+  const role = options.role ?? "owner";
   const relations = [...(options.relations ?? [])];
   const kinds = new Map(Object.entries(options.kinds ?? {}));
+  const works = new Map(Object.entries(options.works ?? {}));
   // "METHOD path" of Kaneo or plugin calls, or "update:<taskId>", that fail.
   const failing = new Set<string>();
   const failed = (key: string) => {
@@ -156,15 +162,25 @@ export function fakeHost(options: Options = {}): Host {
       if (route === `GET /task-relation/project/${PROJECT}`)
         return reply(relations);
       if (route === `GET /custom-field/project/${PROJECT}`)
-        return reply(options.kinds ? [{ id: "kind", name: KIND_FIELD }] : []);
+        return reply([
+          ...(options.kinds ? [{ id: "kind", name: KIND_FIELD }] : []),
+          ...(options.workOptions
+            ? [{ id: "work", name: WORK_FIELD, options: options.workOptions }]
+            : []),
+        ]);
       if (route === `GET /custom-field/project/${PROJECT}/values`)
-        return reply(
-          [...kinds].map(([taskId, value]) => ({
+        return reply([
+          ...[...kinds].map(([taskId, value]) => ({
             taskId,
             fieldId: "kind",
             value,
           })),
-        );
+          ...[...works].map(([taskId, value]) => ({
+            taskId,
+            fieldId: "work",
+            value,
+          })),
+        ]);
       if (route === `GET /workspace/${WORKSPACE}/capabilities`)
         return reply({
           updateTasks: role === "member" || role === "owner",
@@ -178,7 +194,8 @@ export function fakeHost(options: Options = {}): Host {
         const fields = input.customFields as
           | { fieldId: string; value: string }[]
           | undefined;
-        for (const f of fields ?? []) kinds.set(id, f.value);
+        for (const f of fields ?? [])
+          (f.fieldId === "work" ? works : kinds).set(id, f.value);
         setTasks([
           ...tasks,
           {
@@ -187,6 +204,7 @@ export function fakeHost(options: Options = {}): Host {
             status: String(input.status),
             startDate: String(input.startDate),
             dueDate: String(input.dueDate),
+            assigneeId: (input.userId as string | undefined) ?? null,
           },
         ]);
         return reply({ id, title: input.title });
@@ -253,6 +271,7 @@ export function fakeHost(options: Options = {}): Host {
     updateTask,
     relations,
     kinds,
+    works,
     projectView,
     tasks: () => tasks,
     fail: (key: string) => void failing.add(key),

@@ -1,55 +1,52 @@
-import {
-  useKaneoApi,
-  useOpenTask,
-  useT,
-  useToast,
-} from "@kaneo/plugin-sdk/web";
+import { useKaneoApi, useT, useToast } from "@kaneo/plugin-sdk/web";
 import { useQueryClient } from "@tanstack/react-query";
 import { isoFromDay, ymdFromDay } from "../shared/day.js";
 import type { Plan } from "../shared/plan.js";
+import type { NewWhere } from "./place-new.js";
 import { useHistoryApi } from "./use-history-api.js";
 import { kindsKey, planKey, relationsKey } from "./use-gantt-data.js";
 import { usePlanApi } from "./use-plan-api.js";
 
-type Where =
-  | { kind: "kid"; parentId: string; parentKind: string | undefined }
-  | { kind: "item"; sprintId: string | null };
+type Field = { fieldId: string | null; value: string | null | undefined };
 
 type Input = {
+  title: string;
   start: number;
   end: number;
-  where: Where;
+  where: NewWhere;
+  slot: number;
   status: string;
-  kindFieldId: string | null;
+  assigneeId: string | null;
+  // 種別 (a sub-task takes its parent's) and 作業.
+  fields: Field[];
 };
 
-// Creates a task over the dragged days, places it, then opens it so the title
-// can be typed straight away. A sub-task takes its parent's 種別.
+// Creates a task from the toolbar form and puts it in its row.
 export function useCreateTask(projectId: string) {
   const kaneo = useKaneoApi();
-  const openTask = useOpenTask();
   const queryClient = useQueryClient();
   const planApi = usePlanApi(projectId);
   const history = useHistoryApi(projectId);
   const toast = useToast();
   const t = useT();
 
-  return async ({ start, end, where, status, kindFieldId }: Input) => {
-    const kind = where.kind === "kid" ? where.parentKind : undefined;
+  return async (input: Input): Promise<boolean> => {
+    const { start, end, where } = input;
+    const customFields = input.fields.flatMap(({ fieldId, value }) =>
+      fieldId && value ? [{ fieldId, value }] : [],
+    );
     try {
       const task = await kaneo.post<{ id: string; title: string }>(
         `/task/${projectId}`,
         {
-          title: t("create.untitled"),
+          title: input.title,
           description: "",
-          status,
+          status: input.status,
           priority: "no-priority",
           startDate: isoFromDay(start),
           dueDate: isoFromDay(end),
-          customFields:
-            kind && kindFieldId
-              ? [{ fieldId: kindFieldId, value: kind }]
-              : undefined,
+          userId: input.assigneeId ?? undefined,
+          customFields: customFields.length ? customFields : undefined,
         },
       );
       if (where.kind === "kid") {
@@ -58,12 +55,21 @@ export function useCreateTask(projectId: string) {
           targetTaskId: task.id,
           relationType: "subtask",
         });
-      } else if (where.sprintId) {
-        const plan = queryClient.getQueryData<Plan>(planKey(projectId));
-        await planApi.setMembership(task.id, where.sprintId, [
-          ...(plan?.order ?? []),
-          task.id,
-        ]);
+      }
+      const plan = queryClient.getQueryData<Plan>(planKey(projectId));
+      if (plan) {
+        const { membership, rows, lanes } = plan;
+        await planApi.setArrangement(
+          where.kind === "kid"
+            ? { membership, rows, lanes: { ...lanes, [task.id]: input.slot } }
+            : {
+                membership: where.sprintId
+                  ? { ...membership, [task.id]: where.sprintId }
+                  : membership,
+                rows: { ...rows, [task.id]: input.slot },
+                lanes,
+              },
+        );
       }
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: relationsKey(projectId) }),
@@ -81,9 +87,10 @@ export function useCreateTask(projectId: string) {
           },
         ])
         .catch(() => undefined);
-      openTask(task.id);
+      return true;
     } catch {
       toast.error(t("error.save"));
+      return false;
     }
   };
 }

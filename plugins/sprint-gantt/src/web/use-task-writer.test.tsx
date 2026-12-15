@@ -8,7 +8,7 @@ setupGanttTests();
 
 const P = `/projects/${PROJECT}`;
 // Two tasks that stick out of their Sprint, one that fits.
-async function spilling(role: "member" | "viewer" = "member") {
+async function spilling(role: "owner" | "member" = "owner") {
   const host = fakeHost({
     role,
     tasks: [
@@ -35,7 +35,6 @@ describe("pulling tasks back into their Sprint", () => {
     expect(shape("bar", "a").closest("g")?.getAttribute("class")).toContain(
       "ksg-flagged",
     );
-    expect(shape("box", "a").getAttribute("class")).toContain("ksg-flagged");
     expect(
       document.querySelector(".ksg-frame")?.getAttribute("class"),
     ).toContain("ksg-flagged");
@@ -84,8 +83,17 @@ describe("pulling tasks back into their Sprint", () => {
     expect(host.updateTask).toHaveBeenCalledTimes(2);
   });
 
-  it("is not offered to viewers", async () => {
-    await spilling("viewer");
+  it("logs nothing when no dates could be saved", async () => {
+    const host = await spilling();
+    host.fail("update:a");
+    host.fail("update:c");
+    fireEvent.click(pullBack() as HTMLElement);
+    await waitFor(() => expect(host.toast.error).toHaveBeenCalled());
+    expect(await pulled(host)).toBeUndefined();
+  });
+
+  it("is not offered to people who are not admins", async () => {
+    await spilling("member");
     expect(pullBack()).toBeNull();
   });
 });

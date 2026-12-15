@@ -22,7 +22,7 @@ import {
 setupGanttTests();
 
 const P = `/projects/${PROJECT}`;
-const members = [{ id: "user-member", name: "Tanaka" }];
+const members = [{ id: "user-owner", name: "Tanaka" }];
 
 const openHistory = async () => {
   fireEvent.click(screen.getByRole("button", { name: "History" }));
@@ -250,7 +250,7 @@ describe("looking at a past version", () => {
       relations: [subtask("parent", "kid")],
     });
     await addSprint(host, "S", "2026-12-14", "2027-01-08", ["a"]);
-    await host.server.call("member", "POST", `${P}/versions`, {
+    await host.server.call("owner", "POST", `${P}/versions`, {
       name: "v1",
       tasks: {
         a: { title: "a", start: "2026-12-14", end: "2026-12-18" },
@@ -261,11 +261,10 @@ describe("looking at a past version", () => {
     });
     // Since then: the Sprint was deleted and "a" moved.
     await host.server.call(
-      "member",
+      "owner",
       "DELETE",
       `${P}/sprints/${
-        (await host.server.call("member", "GET", `${P}/plan`)).body.sprints[0]
-          .id
+        (await host.server.call("owner", "GET", `${P}/plan`)).body.sprints[0].id
       }?rev=2`,
     );
     await host.updateTask("a", {
@@ -285,21 +284,29 @@ describe("looking at a past version", () => {
     expect(screen.getByText("…")).toBeTruthy();
     expect(await screen.findByText("v1")).toBeTruthy();
     expect(await screen.findByText("Gone")).toBeTruthy();
+    for (const name of [
+      "Restore this version",
+      "Restore these dates",
+      "Back to now",
+    ])
+      expect(screen.queryAllByRole("button", { name })).toHaveLength(
+        name === "Back to now" ? 1 : 0,
+      );
+    fireEvent.click(screen.getByRole("button", { name: "Back to now" }));
+    expect(screen.queryByText("Gone")).toBeNull();
+    expect(host.updateTask).not.toHaveBeenCalled();
+  });
+
+  it("lets admins put back one row, sub-tasks included", async () => {
+    const host = await pastVersion("owner");
+    expect(await screen.findByText("Gone")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Sprint" })).toBeNull();
-    expect(
-      screen.queryByRole("button", { name: "Restore this version" }),
-    ).toBeNull();
-    expect(document.querySelector("[data-hit=blank]")).toBeNull();
-    // "a" moved since, and so did the sub-task, whose row shows when its
-    // parent is opened. "Gone" was deleted, so there is nothing to restore.
+    expect(document.querySelector("[data-hit=handle]")).toBeNull();
+    // "a" moved since, and so did the sub-task in parent's row. "Gone" was
+    // deleted, so there is nothing to restore.
     const restores = () =>
       screen.getAllByRole("button", { name: "Restore these dates" });
-    expect(restores()).toHaveLength(1);
-    fireEvent.click(
-      screen.getByRole("button", { name: "parent", expanded: false }),
-    );
     expect(restores()).toHaveLength(2);
-
     fireEvent.click(restores()[0] as HTMLElement);
     await waitFor(() =>
       expect(host.updateTask).toHaveBeenCalledWith("a", {
@@ -307,10 +314,18 @@ describe("looking at a past version", () => {
         dueDate: iso("2026-12-18"),
       }),
     );
+    // Back in place, "a" has nothing left to restore.
+    await waitFor(() => expect(restores()).toHaveLength(1));
+    fireEvent.click(restores()[0] as HTMLElement);
+    await waitFor(() =>
+      expect(host.updateTask).toHaveBeenCalledWith("kid", {
+        startDate: iso("2026-12-21"),
+        dueDate: iso("2026-12-22"),
+      }),
+    );
 
     fireEvent.click(screen.getByRole("button", { name: "Back to now" }));
     expect(screen.getByRole("button", { name: "Sprint" })).toBeTruthy();
-    expect(screen.queryByText("Gone")).toBeNull();
   });
 
   it("lets admins restore the whole version, Sprints included", async () => {

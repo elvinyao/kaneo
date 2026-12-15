@@ -1,19 +1,18 @@
 // @vitest-environment jsdom
-import { fireEvent, renderHook, waitFor } from "@testing-library/react";
-import { dayFromYmd } from "../shared/day.js";
-import { describe, expect, it } from "vite-plus/test";
 import {
-  addSprint,
-  dayX,
-  dragBy,
-  openGantt,
-  shape,
-  setupGanttTests,
-  WEEK_PX,
-} from "./test-gantt.js";
+  fireEvent,
+  renderHook,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
+import { describe, expect, it } from "vite-plus/test";
+import { dayFromYmd } from "../shared/day.js";
+import { addSprint, openGantt, setupGanttTests } from "./test-gantt.js";
 import {
   COLUMNS,
   fakeHost,
+  type Host,
   iso,
   PROJECT,
   queryWrapper,
@@ -25,38 +24,70 @@ import { useCreateTask } from "./use-create-task.js";
 setupGanttTests();
 
 const P = `/projects/${PROJECT}`;
-const blank = (frame: string) => {
-  const el = document.querySelector(`[data-hit=blank][data-frame="${frame}"]`);
-  if (!el) throw new Error("no empty row");
-  return el;
-};
-const created = (host: ReturnType<typeof fakeHost>) =>
-  host.tasks().find((t) => t.id === "new-1");
+const created = (host: Host) => host.tasks().find((t) => t.id === "new-1");
+const plan = async (host: Host) =>
+  (await host.server.call("viewer", "GET", `${P}/plan`)).body;
 
-describe("creating a task by dragging over an empty row", () => {
-  it("puts it last in the Sprint, within the Sprint's days, and opens it", async () => {
-    const host = fakeHost({ tasks: [task("a", "2026-12-14", "2026-12-18")] });
+type Fill = {
+  name?: string;
+  where?: string;
+  work?: string;
+  days?: number;
+  assignee?: string;
+};
+// Opens the form from the toolbar, fills it in and sends it.
+function createTask(fill: Fill = {}) {
+  fireEvent.click(screen.getByRole("button", { name: "Task" }));
+  const dialog = screen.getByRole("dialog", { name: "New task" });
+  const field = (name: string) => within(dialog).getByLabelText(name);
+  fireEvent.change(field("Task name"), {
+    target: { value: fill.name ?? "Write it" },
+  });
+  const choose = (name: string, text?: string) => {
+    if (text === undefined) return;
+    const select = field(name) as HTMLSelectElement;
+    const option = [...select.options].find((o) => o.text === text);
+    if (!option) throw new Error(`no ${text} in ${name}`);
+    fireEvent.change(select, { target: { value: option.value } });
+  };
+  choose("Put in", fill.where);
+  choose("作業", fill.work);
+  choose("Assignee", fill.assignee);
+  if (fill.days !== undefined)
+    fireEvent.change(field("Working days"), { target: { value: fill.days } });
+  fireEvent.click(within(dialog).getByRole("button", { name: "Create" }));
+  return dialog;
+}
+
+describe("creating a task from the toolbar", () => {
+  it("puts it in today's Sprint, in the first row with room, from today", async () => {
+    const host = fakeHost({
+      tasks: [task("a", "2026-12-14", "2026-12-15")],
+      members: [{ id: "u1", name: "Tanaka" }],
+      works: {},
+      workOptions: ["調査", "コード"],
+    });
     const id = await addSprint(host, "S", "2026-12-14", "2027-01-08", ["a"]);
     await openGantt("a");
-    const row = blank(id);
-    const svg = row.closest("svg") as SVGSVGElement;
-    const x = dayX("2027-01-05") + 2;
-    fireEvent.pointerDown(row, { clientX: x, clientY: 0, button: 0 });
-    fireEvent.pointerMove(svg, { clientX: x + 10 * WEEK_PX });
-    expect(document.querySelector(".ksg-ghost")).not.toBeNull();
-    fireEvent.pointerUp(svg);
-    expect(document.querySelector(".ksg-ghost")).toBeNull();
+    createTask({ days: 3, work: "コード", assignee: "Tanaka" });
 
-    await waitFor(() => expect(host.openTask).toHaveBeenCalledWith("new-1"));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    // Tuesday to Thursday: three working days, in the row below "a".
     expect(created(host)).toMatchObject({
-      title: "New task",
+      title: "Write it",
       status: "to-do",
-      startDate: iso("2027-01-05"),
-      dueDate: iso("2027-01-08"),
+      startDate: iso("2026-12-15"),
+      dueDate: iso("2026-12-17"),
+      assigneeId: "u1",
     });
-    const plan = (await host.server.call("viewer", "GET", `${P}/plan`)).body;
-    expect(plan.membership["new-1"]).toBe(id);
-    expect(plan.order.at(-1)).toBe("new-1");
+    expect(host.works.get("new-1")).toBe("コード");
+    await waitFor(async () =>
+      expect(await plan(host)).toMatchObject({
+        membership: { a: id, "new-1": id },
+        rows: { "new-1": 1 },
+      }),
+    );
+    expect(host.openTask).not.toHaveBeenCalled();
     const day = await host.server.call(
       "viewer",
       "GET",
@@ -67,7 +98,7 @@ describe("creating a task by dragging over an empty row", () => {
     );
   });
 
-  it("puts it outside the Sprints from the bottom row, in the first open column", async () => {
+  it("puts it below the Sprints in the first open column", async () => {
     const host = fakeHost({
       tasks: [task("a", "2026-12-14", "2026-12-18")],
       columns: [
@@ -75,16 +106,21 @@ describe("creating a task by dragging over an empty row", () => {
         { id: "c2", name: "Doing", slug: "doing", isFinal: false },
       ],
     });
+    await addSprint(host, "S", "2027-01-11", "2027-02-05");
     await openGantt("a");
-    dragBy(blank(""), -2, { x: dayX("2026-12-20") + 2 });
-    await waitFor(() => expect(host.openTask).toHaveBeenCalledWith("new-1"));
+    createTask({ where: "No Sprint" });
+    await waitFor(() => expect(created(host)).toBeTruthy());
     expect(created(host)).toMatchObject({
       status: "doing",
-      startDate: iso("2026-12-18"),
-      dueDate: iso("2026-12-20"),
+      startDate: iso("2026-12-15"),
+      dueDate: iso("2026-12-15"),
+      assigneeId: null,
     });
-    const plan = (await host.server.call("viewer", "GET", `${P}/plan`)).body;
-    expect(plan.membership).toEqual({});
+    expect(host.works.has("new-1")).toBe(false);
+    await waitFor(async () =>
+      expect((await plan(host)).rows).toEqual({ "new-1": 1 }),
+    );
+    expect((await plan(host)).membership).toEqual({});
   });
 
   it("falls back to the first column, or to-do when the board has none", async () => {
@@ -94,8 +130,8 @@ describe("creating a task by dragging over an empty row", () => {
       columns: finals,
     });
     const view = await openGantt("a");
-    dragBy(blank(""), 1, { x: dayX("2026-12-20") + 2 });
-    await waitFor(() => expect(created(host)?.status).toBe("to-do"));
+    createTask();
+    await waitFor(() => expect(created(host)?.status).toBe(COLUMNS[0]?.slug));
     view.unmount();
 
     const bare = fakeHost({
@@ -103,107 +139,108 @@ describe("creating a task by dragging over an empty row", () => {
       columns: [],
     });
     await openGantt("a");
-    dragBy(blank(""), 1, { x: dayX("2026-12-20") + 2 });
+    createTask();
     await waitFor(() => expect(created(bare)?.status).toBe("to-do"));
   });
 
-  it("creates nothing on a plain click", async () => {
+  it("can be cancelled, and asks for a name and at least one day", async () => {
     const host = fakeHost({ tasks: [task("a", "2026-12-14", "2026-12-18")] });
     await openGantt("a");
-    dragBy(blank(""), 0);
+    const dialog = createTask({ name: "  " });
+    expect(
+      within(dialog).getByRole("button", { name: "Create" }),
+    ).toHaveProperty("disabled", true);
+    const days = within(dialog).getByLabelText(
+      "Working days",
+    ) as HTMLInputElement;
+    fireEvent.change(days, { target: { value: "0" } });
+    expect(days.value).toBe("1");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
     expect(host.tasks()).toHaveLength(1);
-    expect(host.openTask).not.toHaveBeenCalled();
   });
 
-  it("says so when the task could not be created", async () => {
+  it("stays open and says so when the task could not be created", async () => {
     const host = fakeHost({ tasks: [task("a", "2026-12-14", "2026-12-18")] });
     host.fail(`POST /task/${PROJECT}`);
     await openGantt("a");
-    dragBy(blank(""), 2, { x: dayX("2026-12-20") + 2 });
+    createTask();
     await waitFor(() =>
       expect(host.toast.error).toHaveBeenCalledWith(
         "Could not save the change. Try again.",
       ),
     );
-    expect(host.openTask).not.toHaveBeenCalled();
+    expect(screen.getByRole("dialog")).toBeTruthy();
   });
 
-  it("still opens the task when the history entry fails", async () => {
+  it("creates the task even when the history entry fails", async () => {
     const host = fakeHost({ tasks: [task("a", "2026-12-14", "2026-12-18")] });
     host.fail(`POST ${P}/history`);
     await openGantt("a");
-    dragBy(blank(""), 2, { x: dayX("2026-12-20") + 2 });
-    await waitFor(() => expect(host.openTask).toHaveBeenCalledWith("new-1"));
+    createTask();
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(created(host)).toBeTruthy();
     expect(host.toast.error).not.toHaveBeenCalled();
   });
 });
 
-describe("creating a sub-task inside a period box", () => {
-  const press = (id: string, from: string, days: number) => {
-    const box = shape("box", id);
-    // Below the strip that moves the box.
-    dragBy(box, days, {
-      x: dayX(from) + 2,
-      y: box.getBoundingClientRect().top + 20,
-    });
-  };
-
-  it("links it to the parent and gives it the parent's 種別", async () => {
+describe("creating a sub-task", () => {
+  it("links it to the parent, in a free lane, with the parent's 種別", async () => {
     const host = fakeHost({
-      tasks: [task("parent", "2026-12-14", "2026-12-31")],
+      tasks: [
+        task("parent", "2026-12-14", "2026-12-31"),
+        task("kid", "2026-12-15", "2026-12-16"),
+      ],
+      relations: [subtask("parent", "kid")],
       kinds: { parent: "テーマ" },
     });
     await addSprint(host, "S", "2026-12-14", "2027-01-08", ["parent"]);
     await openGantt("parent");
-    press("parent", "2026-12-28", 10);
-    await waitFor(() => expect(host.openTask).toHaveBeenCalledWith("new-1"));
+    createTask({ where: "Sub-task of parent", days: 2 });
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(host.relations).toContainEqual(subtask("parent", "new-1"));
     expect(host.kinds.get("new-1")).toBe("テーマ");
-    // Kept inside the parent's box.
-    expect(created(host)?.dueDate).toBe(iso("2026-12-31"));
+    expect(created(host)).toMatchObject({
+      startDate: iso("2026-12-15"),
+      dueDate: iso("2026-12-16"),
+    });
+    await waitFor(async () =>
+      expect((await plan(host)).lanes).toEqual({ "new-1": 1 }),
+    );
   });
 
-  it("leaves 種別 empty when the parent has none or the field is missing", async () => {
+  it("leaves 種別 empty when the parent has none", async () => {
     const host = fakeHost({
       tasks: [task("parent", "2026-12-14", "2026-12-31")],
       kinds: {},
     });
-    const view = await openGantt("parent");
-    press("parent", "2026-12-20", 1);
-    await waitFor(() => expect(host.openTask).toHaveBeenCalledWith("new-1"));
-    expect(host.kinds.has("new-1")).toBe(false);
-    view.unmount();
-
-    const plain = fakeHost({
-      tasks: [task("parent", "2026-12-14", "2026-12-31")],
-    });
     await openGantt("parent");
-    press("parent", "2026-12-20", 1);
-    await waitFor(() => expect(plain.openTask).toHaveBeenCalledWith("new-1"));
-    expect(plain.relations).toContainEqual(subtask("parent", "new-1"));
+    createTask({ where: "Sub-task of parent" });
+    await waitFor(() => expect(created(host)).toBeTruthy());
+    expect(host.kinds.has("new-1")).toBe(false);
   });
 });
 
 describe("useCreateTask before the plan is loaded", () => {
-  it("creates the task, then reports that the plan has moved on", async () => {
+  it("creates the task and leaves the plan alone", async () => {
     const host = fakeHost();
     const id = await addSprint(host, "S", "2026-12-14", "2027-01-08");
     const { result } = renderHook(() => useCreateTask(PROJECT), {
       wrapper: queryWrapper().wrapper,
     });
-    await result.current({
-      start: dayFromYmd("2026-12-15"),
-      end: dayFromYmd("2026-12-16"),
-      where: { kind: "item", sprintId: id },
-      status: "to-do",
-      kindFieldId: null,
-    });
-    // Revision 0 is behind the server's, so the Sprint is not changed.
-    expect(host.toast.info).toHaveBeenCalledWith(
-      "Someone changed the plan first. Showing the latest.",
-    );
-    expect(host.openTask).toHaveBeenCalledWith("new-1");
-    const plan = (await host.server.call("viewer", "GET", `${P}/plan`)).body;
-    expect(plan.membership).toEqual({});
+    expect(
+      await result.current({
+        title: "t",
+        start: dayFromYmd("2026-12-15"),
+        end: dayFromYmd("2026-12-16"),
+        where: { kind: "item", sprintId: id },
+        slot: 0,
+        status: "to-do",
+        assigneeId: null,
+        fields: [],
+      }),
+    ).toBe(true);
+    expect(created(host)).toBeTruthy();
+    expect((await plan(host)).membership).toEqual({});
   });
 });

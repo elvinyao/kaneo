@@ -26,8 +26,6 @@ test.describe("a viewer", () => {
     await expect(gantt.bar(kid)).toBeVisible();
     await expect(gantt.box(parent)).toBeVisible();
     const page = gantt.page;
-    await expect(page.locator(".ksg-grip")).toHaveCount(0);
-    await expect(page.locator("[data-hit=blank]")).toHaveCount(0);
     await expect(page.locator("[data-hit=handle]")).toHaveCount(0);
     await expect(gantt.button("Sprint")).toHaveCount(0);
     await expect(gantt.button("Status colours")).toHaveCount(0);
@@ -35,7 +33,7 @@ test.describe("a viewer", () => {
     await expect(page.locator(".ksg-left-group .ksg-link")).toHaveCount(0);
 
     await gantt.drag(gantt.bar(kid), 120);
-    await gantt.drag(gantt.box(parent), 120, "top");
+    await gantt.drag(gantt.box(parent), 120);
     expect(await kaneo.dates(kid)).toEqual({
       start: "2026-12-16",
       end: "2026-12-18",
@@ -46,7 +44,7 @@ test.describe("a viewer", () => {
     });
   });
 
-  test("opens Kaneo's card by clicking a bar", async ({
+  test("opens Kaneo's card by double-clicking a bar", async ({
     kaneo,
     project,
     open,
@@ -57,7 +55,7 @@ test.describe("a viewer", () => {
       end: "2026-12-17",
     });
     const gantt = await open("viewer");
-    await gantt.bar(task).click();
+    await gantt.bar(task).dblclick();
     await expect(gantt.page).toHaveURL(
       new RegExp(`taskId=${task}|/task/${task}`),
     );
