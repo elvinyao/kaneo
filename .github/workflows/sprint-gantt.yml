@@ -11,6 +11,7 @@ on:
       # The plugin host and loader, for the run against a real Kaneo.
       - "packages/plugin-loader/**"
       - "apps/api/**"
+      - "apps/web/**"
       - "pnpm-lock.yaml"
       - "pnpm-workspace.yaml"
       - ".github/workflows/sprint-gantt.yml"
@@ -21,6 +22,7 @@ on:
       # The plugin host and loader, for the run against a real Kaneo.
       - "packages/plugin-loader/**"
       - "apps/api/**"
+      - "apps/web/**"
       - "pnpm-lock.yaml"
       - "pnpm-workspace.yaml"
       - ".github/workflows/sprint-gantt.yml"
@@ -79,10 +81,10 @@ jobs:
   # API and checks every route for anonymous, viewer, member and owner, so a
   # change in Kaneo's permissions or plugin host shows up here.
   live-kaneo:
-    name: Permissions in a running Kaneo
+    name: Permissions and browser tests in a running Kaneo
     if: ${{ github.repository_owner != 'usekaneo' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     services:
       postgres:
         image: postgres:16-alpine
@@ -116,7 +118,16 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Seed and check permissions
+      - name: Seed, check permissions and run the browser tests
         env:
           DATABASE_URL: postgresql://kaneo@localhost:5432/kaneo
         run: bash plugins/sprint-gantt/dev/integration.sh
+
+      # Traces, screenshots and the HTML report of failed browser tests.
+      - name: Upload browser test results
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sprint-gantt-e2e
+          path: .cache/sprint-gantt-e2e
+          retention-days: 7

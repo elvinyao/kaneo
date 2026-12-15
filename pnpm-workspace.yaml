@@ -5,6 +5,8 @@ packages:
   - plugins/**
   # A plugin's local Kaneo instance is installed with npm, not the workspace.
   - "!plugins/*/dev/**"
+  # Browser tests keep Playwright in their own lockfile, as tests/e2e does.
+  - "!plugins/*/e2e/**"
 overrides:
   "@isaacs/brace-expansion": 5.0.1
   "@hono/node-server": ">=2.1.5 <3"

@@ -27,7 +27,7 @@ Kaneo 2.53.0 发布版还不能加载外部插件（插件加载器只在 `main`
 3. 打包插件，安装到 `instance/`：
 
    ```bash
-   bash .agent/run.sh sh -c 'cd plugins/sprint-gantt && pnpm build && npm pack --pack-destination dev && cd dev/instance && npm install --ignore-scripts --no-audit --no-fund'
+   bash .agent/run.sh sh -c 'cd plugins/sprint-gantt && pnpm build && npm pack --pack-destination dev && cd dev/instance && rm -rf node_modules/kaneo-plugin-sprint-gantt package-lock.json && npm install --ignore-scripts --no-audit --no-fund'
    ```
 
 ## 启动
@@ -62,7 +62,7 @@ bash .agent/run.sh sh -c 'cd plugins/sprint-gantt/dev && SEED_PASSWORD="$(sed -n
 
 ## 在全新实例上自动检查
 
-`integration.sh` 把上面的步骤连起来：打包安装插件、从源码启动 API、写入示例数据、运行权限检查，结束时停掉 API。CI 的「Permissions in a running Kaneo」就是运行这个脚本。数据库必须是空的；登录密钥和示例账号的密码每次随机生成，不会打印出来。
+`integration.sh` 把上面的步骤连起来：打包安装插件，从源码启动 API 和网页，写入示例数据，运行权限检查，再用 Playwright 跑 `../e2e` 里的浏览器测试，结束时停掉 API 和网页。CI 的「Permissions and browser tests in a running Kaneo」就是运行这个脚本。数据库必须是空的；登录密钥和示例账号的密码每次随机生成，不会打印出来。
 
 本地运行时，先在开发用的数据库里建一个空库，用完删掉：
 
@@ -77,6 +77,21 @@ bash .agent/run.sh sh -c '. plugins/sprint-gantt/dev/.env && DATABASE_URL="postg
 ```bash
 docker compose -f plugins/sprint-gantt/dev/compose.yml exec -T postgres psql -U kaneo -d kaneo -qc 'DROP DATABASE kaneo_ci'
 ```
+
+脚本后面的参数交给 Playwright，比如只跑一个文件、或者每个测试跑 3 遍查不稳定：
+
+```bash
+bash .agent/run.sh sh -c '. plugins/sprint-gantt/dev/.env && DATABASE_URL="postgresql://kaneo:$POSTGRES_PASSWORD@host.docker.internal:5433/kaneo_ci" bash plugins/sprint-gantt/dev/integration.sh drag.spec.ts --repeat-each=3'
+```
+
+同一个库只能跑一次：示例数据只能写进空库，再跑之前先删掉重建。失败的测试会留下截图、trace 和 HTML 报告，在仓库根目录的 `.cache/sprint-gantt-e2e/`；CI 失败时作为 artifact「sprint-gantt-e2e」上传。
+
+浏览器测试的写法：
+
+- 每个测试用所有者的 API 建一个新项目，只在里面放它需要的任务和 Sprint，测试之间互不影响。
+- 3 种身份各用一个浏览器 context 登录（查看者、成员、所有者），浏览器时钟固定在 2026-12-15 东京时间。
+- 结果用 Kaneo 的接口和条形的悬停提示核对，不靠截图对比。
+- Playwright 放在 `e2e/` 自己的 `package.json` 和 lockfile 里，和上游的 `tests/e2e` 一样不进主 workspace。
 
 ## 改了插件之后
 

@@ -1,0 +1,3 @@
+# Its own pnpm root, so Playwright stays out of the main lockfile.
+packages:
+  - .
