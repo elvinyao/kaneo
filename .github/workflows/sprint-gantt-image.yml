@@ -1,0 +1,164 @@
+name: Sprint gantt image
+
+# Builds the Kaneo image with the Sprint gantt plugin (plugins/sprint-gantt/
+# deploy) and tests it the way it is deployed, sign-in through OIDC included.
+#
+# - A tag sprint-gantt-v<version>, where <version> is the plugin's
+#   package.json version, also publishes the image to GitHub Container
+#   Registry and makes a GitHub release with the image and the deploy files.
+# - A push that changes the image setup only builds and tests it.
+on:
+  push:
+    tags: ["sprint-gantt-v*"]
+    branches: [sprint-gantt]
+    paths:
+      - "plugins/sprint-gantt/deploy/**"
+      - "plugins/sprint-gantt/e2e/sso/**"
+      - "Dockerfile.kaneo"
+      - "deploy/**"
+      - ".github/workflows/sprint-gantt-image.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: sprint-gantt-image-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Build and test the image
+    if: ${{ github.repository_owner != 'usekaneo' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Read the version
+        id: version
+        env:
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          version="$(sed -n 's/^[[:space:]]*"version": "\(.*\)",$/\1/p' plugins/sprint-gantt/package.json)"
+          if [ "$REF_TYPE" = tag ]; then
+            if ! [[ "$REF_NAME" =~ ^sprint-gantt-v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+              echo "::error::Tags look like sprint-gantt-v1.2.3, not $REF_NAME."
+              exit 1
+            fi
+            if [ "$REF_NAME" != "sprint-gantt-v$version" ]; then
+              echo "::error::$REF_NAME does not match the plugin version $version in package.json."
+              exit 1
+            fi
+          fi
+          echo "version=$version" >>"$GITHUB_OUTPUT"
+
+      - name: Build
+        env:
+          IMAGE_SOURCE: ${{ github.server_url }}/${{ github.repository }}
+        run: bash plugins/sprint-gantt/deploy/build.sh kaneo-sprint-gantt:ci
+
+      - name: Test permissions, browser flows and OIDC sign-in
+        run: bash plugins/sprint-gantt/deploy/test.sh kaneo-sprint-gantt:ci
+
+      - name: Upload browser test results
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sprint-gantt-image-e2e
+          path: .cache/sprint-gantt-e2e
+          retention-days: 7
+
+      - name: Save the image for publishing
+        if: ${{ github.ref_type == 'tag' }}
+        run: docker save kaneo-sprint-gantt:ci | gzip >"$RUNNER_TEMP/image.tar.gz"
+
+      - name: Keep the image for the publish job
+        if: ${{ github.ref_type == 'tag' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: image
+          path: ${{ runner.temp }}/image.tar.gz
+          retention-days: 1
+          compression-level: 0
+
+  # Only this job can write: it pushes the tested image and makes the release.
+  publish:
+    name: Publish the image and the release
+    needs: test
+    if: ${{ github.ref_type == 'tag' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+      packages: write
+    env:
+      VERSION: ${{ needs.test.outputs.version }}
+      TAG: ${{ github.ref_name }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Download the tested image
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: image
+          path: ${{ runner.temp }}
+
+      - name: Push to GitHub Container Registry
+        env:
+          GH_TOKEN: ${{ github.token }}
+          OWNER: ${{ github.repository_owner }}
+        run: |
+          image="ghcr.io/${OWNER,,}/kaneo-sprint-gantt"
+          echo "IMAGE=$image" >>"$GITHUB_ENV"
+          gunzip -c "$RUNNER_TEMP/image.tar.gz" | docker load
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          for t in "$VERSION" latest; do
+            docker tag kaneo-sprint-gantt:ci "$image:$t"
+            docker push "$image:$t"
+          done
+          docker logout ghcr.io
+
+      - name: Create the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          assets="$RUNNER_TEMP/assets"
+          mkdir -p "$assets/kaneo-sprint-gantt-deploy"
+          cp plugins/sprint-gantt/deploy/{compose.yml,.env.example,README.md} \
+            "$assets/kaneo-sprint-gantt-deploy/"
+          tar -C "$assets" -czf "$assets/kaneo-sprint-gantt-deploy-$VERSION.tar.gz" kaneo-sprint-gantt-deploy
+          mv "$RUNNER_TEMP/image.tar.gz" "$assets/kaneo-sprint-gantt-$VERSION-linux-amd64.tar.gz"
+          (cd "$assets" && sha256sum ./*.tar.gz >SHA256SUMS)
+          cat >"$RUNNER_TEMP/notes.md" <<EOF
+          Kaneo with the Sprint gantt plugin $VERSION, built from $GITHUB_SHA.
+
+          Image (linux/amd64):
+
+              docker pull $IMAGE:$VERSION
+
+          Without registry access, load the attached image instead:
+
+              docker load -i kaneo-sprint-gantt-$VERSION-linux-amd64.tar.gz
+              docker tag kaneo-sprint-gantt:ci $IMAGE:$VERSION
+
+          To deploy, unpack kaneo-sprint-gantt-deploy-$VERSION.tar.gz, copy
+          .env.example to .env, add KANEO_IMAGE=$IMAGE:$VERSION and follow
+          README.md.
+
+          Before publishing, CI tested this image: every plugin route against
+          Kaneo's permissions, the browser tests, and sign-in through an OIDC
+          provider with password sign-in turned off.
+          EOF
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag \
+            --title "Sprint gantt $VERSION" --notes-file "$RUNNER_TEMP/notes.md" \
+            "$assets"/*.tar.gz "$assets/SHA256SUMS"

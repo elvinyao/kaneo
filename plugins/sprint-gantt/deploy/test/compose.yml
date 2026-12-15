@@ -1,0 +1,35 @@
+# Added to ../compose.yml by ../test.sh: an OIDC provider (Dex) and a
+# Playwright container, all on one network, so the browser, Kaneo and the
+# provider reach each other by service name. Nothing is published on the host.
+services:
+  kaneo:
+    ports: !reset []
+    environment:
+      DISABLE_PASSWORD_REGISTRATION: ${SSO_ONLY:-false}
+      DISABLE_LOGIN_FORM: ${SSO_ONLY:-false}
+    depends_on:
+      dex:
+        condition: service_started
+
+  dex:
+    image: ghcr.io/dexidp/dex:v2.46.1
+    command: ["dex", "serve", "/etc/dex/config.yml"]
+    volumes:
+      - ./test/dex.yml:/etc/dex/config.yml:ro
+
+  tester:
+    image: mcr.microsoft.com/playwright:v1.64.1-noble
+    profiles: ["test"]
+    working_dir: /workspace
+    volumes:
+      - ../../..:/workspace
+      - pnpm_store:/pnpm-store
+    environment:
+      CI: ${CI:-true}
+      KANEO_API: http://kaneo:5173/api
+      KANEO_ORIGIN: http://kaneo:5173
+      SEED_PASSWORD: ${SEED_PASSWORD:-}
+    entrypoint: ["sh", "plugins/sprint-gantt/deploy/test/in-tester.sh"]
+
+volumes:
+  pnpm_store:

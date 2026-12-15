@@ -5,6 +5,8 @@ import { CACHE, WEB } from "./env.js";
 export default defineConfig({
   testDir: ".",
   testMatch: "*.spec.ts",
+  // Needs the OIDC provider that deploy/test.sh starts.
+  testIgnore: "sso/**",
   globalSetup: "./global-setup.ts",
   fullyParallel: false,
   workers: 1,

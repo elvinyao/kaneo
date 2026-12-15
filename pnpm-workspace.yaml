@@ -7,6 +7,8 @@ packages:
   - "!plugins/*/dev/**"
   # Browser tests keep Playwright in their own lockfile, as tests/e2e does.
   - "!plugins/*/e2e/**"
+  # What a plugin's image puts in /kaneo is installed with npm in the image.
+  - "!plugins/*/deploy/**"
 overrides:
   "@isaacs/brace-expansion": 5.0.1
   "@hono/node-server": ">=2.1.5 <3"
