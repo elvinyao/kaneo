@@ -6,7 +6,7 @@ import {
   useToast,
 } from "@kaneo/plugin-sdk/web";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Trash2, Upload } from "lucide-react";
+import { CalendarSync, Trash2, Upload } from "lucide-react";
 import { type ChangeEvent, type FormEvent, useRef, useState } from "react";
 import {
   HOLIDAY_SETS,
@@ -29,6 +29,7 @@ export function HolidaySettings({ workspaceId }: SettingsPanelProps) {
   const queryClient = useQueryClient();
   const file = useRef<HTMLInputElement>(null);
   const [draft, setDraft] = useState({ date: "", name: "" });
+  const [importing, setImporting] = useState(false);
 
   const holidays = useQuery({
     queryKey: holidaysKey(workspaceId),
@@ -76,6 +77,22 @@ export function HolidaySettings({ workspaceId }: SettingsPanelProps) {
     }
   };
 
+  const importGoogle = async () => {
+    setImporting(true);
+    try {
+      const saved = await api.post<Holidays>(
+        `/workspaces/${workspaceId}/holidays/statutory/sync`,
+        { source: "google" },
+      );
+      queryClient.setQueryData(holidaysKey(workspaceId), saved);
+      toast.success(t("settings.imported", { count: saved.statutory.length }));
+    } catch {
+      toast.error(t("settings.importFailed"));
+    } finally {
+      setImporting(false);
+    }
+  };
+
   const add = async (e: FormEvent) => {
     e.preventDefault();
     const rest = lists.company.filter((h) => h.date !== draft.date);
@@ -102,6 +119,15 @@ export function HolidaySettings({ workspaceId }: SettingsPanelProps) {
             onClick={() => file.current?.click()}
           >
             <Upload size={14} aria-hidden="true" /> {t("settings.upload")}
+          </button>
+          <button
+            type="button"
+            className="ksg-button"
+            disabled={importing}
+            onClick={() => void importGoogle()}
+          >
+            <CalendarSync size={14} aria-hidden="true" />{" "}
+            {t("settings.importGoogle")}
           </button>
         </div>
       )}

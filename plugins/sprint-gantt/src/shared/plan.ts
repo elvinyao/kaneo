@@ -88,6 +88,9 @@ export const holidaysInput = z.object({
   holidays: z.array(holiday).max(2000),
 });
 
+// Replaces the public holidays with those of a calendar on the web.
+export const holidayImportInput = z.object({ source: z.literal("google") });
+
 export type Holiday = z.infer<typeof holiday>;
 
 export const HOLIDAY_SETS = ["statutory", "company"] as const;

@@ -18,6 +18,7 @@ export default defineConfig({
         "src/**/*.css",
         "src/server/context.ts",
         "src/server/fake-kaneo.ts",
+        "src/server/test-*.ts",
         "src/web/test-*.{ts,tsx}",
       ],
       // Every line and branch is tested; a change that drops this fails.

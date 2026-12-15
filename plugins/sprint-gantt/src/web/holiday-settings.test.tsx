@@ -6,14 +6,25 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vite-plus/test";
+import { SAMPLE_ICS } from "../server/test-google-ics.js";
 import { HolidaySettings } from "./holiday-settings.js";
 import { JP_HOLIDAYS } from "./jp-holidays.js";
 import { installDom } from "./test-dom.js";
 import { fakeHost, renderWithQuery, WORKSPACE } from "./test-host.js";
 
 beforeEach(() => installDom());
-afterEach(() => cleanup());
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
 
 const H = `/workspaces/${WORKSPACE}/holidays`;
 const section = (name: string) => screen.getByRole("region", { name });
@@ -45,6 +56,7 @@ describe("holiday settings", () => {
       within(section("Public holidays")).getByRole("heading").textContent,
     ).toBe(`Public holidays ${JP_HOLIDAYS.length}`);
     expect(screen.queryByRole("button", { name: /Upload/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Google/ })).toBeNull();
     expect(screen.queryByRole("button", { name: "Add" })).toBeNull();
     expect(screen.queryByRole("button", { name: /Remove/ })).toBeNull();
   });
@@ -137,5 +149,32 @@ describe("holiday settings", () => {
       ),
     );
     expect(host.toast.success).not.toHaveBeenCalled();
+  });
+
+  it("lets admins replace the public holidays from Google Calendar", async () => {
+    vi.stubGlobal("fetch", async () => new Response(SAMPLE_ICS));
+    const host = await openSettings("owner");
+    const button = await screen.findByRole("button", {
+      name: "Update from Google Calendar",
+    });
+    fireEvent.click(button);
+    await waitFor(() =>
+      expect(host.toast.success).toHaveBeenCalledWith(
+        "2 public holidays saved from Google Calendar",
+      ),
+    );
+    expect(dates("Public holidays")).toContain("2027-03-22");
+    expect(
+      within(section("Public holidays")).getByText("春分の日 振替休日"),
+    ).toBeTruthy();
+    expect(button.hasAttribute("disabled")).toBe(false);
+
+    vi.stubGlobal("fetch", async () => new Response("", { status: 503 }));
+    fireEvent.click(button);
+    await waitFor(() =>
+      expect(host.toast.error).toHaveBeenCalledWith(
+        "Could not read Google Calendar. Try again later, or upload the CSV.",
+      ),
+    );
   });
 });

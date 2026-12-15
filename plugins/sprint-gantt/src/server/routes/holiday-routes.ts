@@ -1,9 +1,12 @@
 import {
   HOLIDAY_SETS,
+  type Holiday,
   type HolidaySet,
+  holidayImportInput,
   holidaysInput,
 } from "../../shared/plan.js";
 import type { Kaneo } from "../context.js";
+import { fetchGoogleHolidays } from "../google-holidays.js";
 import { holidayStore } from "../holiday-store.js";
 import { invalid, parse } from "./parse.js";
 
@@ -29,6 +32,24 @@ export function registerHolidayRoutes(kaneo: Kaneo) {
       if (!input) return invalid(c);
       const store = holidayStore(kaneo, c.get("workspaceId"));
       await store.write(set, input.holidays);
+      return c.json(await store.read());
+    },
+  );
+
+  routes.post(
+    "/workspaces/:workspaceId/holidays/statutory/sync",
+    guard.workspace("workspaceId", { workspace: ["manage_settings"] }),
+    async (c) => {
+      if (!(await parse(c, holidayImportInput))) return invalid(c);
+      let holidays: Holiday[];
+      try {
+        holidays = await fetchGoogleHolidays();
+      } catch (error) {
+        kaneo.log.warn("could not read Google Calendar holidays", error);
+        return c.json({ error: "could not read Google Calendar" }, 502);
+      }
+      const store = holidayStore(kaneo, c.get("workspaceId"));
+      await store.write("statutory", holidays);
       return c.json(await store.read());
     },
   );

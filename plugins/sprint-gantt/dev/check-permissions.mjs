@@ -85,6 +85,12 @@ const routes = [
   ["restore whole version", "POST", `${project}/plan/restore`, "admin"],
   ["upload statutory holidays", "PUT", `${holidays}/statutory`, "admin"],
   ["upload company holidays", "PUT", `${holidays}/company`, "admin"],
+  [
+    "public holidays from Google",
+    "POST",
+    `${holidays}/statutory/sync`,
+    "admin",
+  ],
 ];
 const allowed = {
   anonymous: [],
