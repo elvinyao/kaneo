@@ -5,7 +5,7 @@
 做完以后：
 
 - 只能用公司的身份提供方（OIDC）登录，第一次登录自动建账号；登录页没有密码表单，也没有访客入口。
-- 工作区里打开 Sprint Gantt，项目有「種別」字段，法定假日从 Google 日历更新到最新。
+- 工作区里打开 Sprint Gantt，项目有「種別」和「作業」字段，法定假日从 Google 日历更新到最新。
 - 成员按名单批量邀请，登录后接受邀请即可加入。
 
 不用 HTTPS 和 SSO、在内网用 `http://机器名:端口` 访问并自己注册账号的方式，见 `RUNBOOK-http.md`。
@@ -186,13 +186,14 @@ curl -fsS https://kaneo.example.com/api/health
 2. 按画面提示新建工作区。
 3. Settings → Workspace → Plugins：打开 **Sprint Gantt**（默认关闭）。
 4. 同一页的 Sprint Gantt 设置里，点「Google カレンダーから更新」（英文界面是「Update from Google Calendar」），载入最新的法定假日（`README.md` 3.5）。公司假日在同一页逐天添加，或上传 CSV。
-5. 新建项目（只用一个），在项目设置 → Custom fields 新建字段（`README.md` 3.4）：
+5. 新建项目（只用一个），在项目设置 → Custom fields 新建两个字段（`README.md` 3.4）：
    - 名称 `種別`，下拉，选项 `テーマ` 和 `一時タスク`，必填，默认 `テーマ`（文字必须完全一致）
-6. 打开项目的 Sprint Gantt 视图，在工具栏的调色板按钮里确认状态颜色的分组。
+   - 名称 `作業`，下拉，选项例如 `調査`、`準備`、`コード`、`テスト`（可以按团队改），不必填。条形按它上色，没填的是灰色
+6. 打开项目的 Sprint Gantt 视图，在工具栏的状态分组按钮（列表图标）里确认状态颜色的分组，在调色板按钮里设「作業」各选项和每个人的颜色。
 
 ## 8. 邀请成员（`README.md` 第 5 节）
 
-人少时：侧栏 Members → Invite member，输入邮箱和角色（member 能编辑，viewer 只能看）。
+人少时：侧栏 Members → Invite member，输入邮箱和角色。member 能在看板和卡片里编辑，甘特里只能看和打开卡片；要在甘特里排计划的人给 admin；viewer 只能看。
 
 人多时，用 image 里的 CLI 按名单批量邀请：
 

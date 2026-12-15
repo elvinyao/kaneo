@@ -6,7 +6,7 @@
 
 - 地址是 `http://kaneo-vm.example.local:5173`，内网里直接打开。
 - 第一个注册的人是实例管理员。之后只有拿到邀请链接的人能注册，注册后直接进入邀请他的工作区。
-- 工作区里打开 Sprint Gantt，项目有「種別」字段，法定假日从 Google 日历更新到最新。
+- 工作区里打开 Sprint Gantt，项目有「種別」和「作業」字段，法定假日从 Google 日历更新到最新。
 
 下面的例子用版本 `0.1.0`、机器名 `kaneo-vm.example.local`、端口 `5173`，换成实际的值。
 
@@ -150,15 +150,16 @@ curl -fsS http://kaneo-vm.example.local:5173/api/health
 
 1. Settings → Workspace → Plugins：打开 **Sprint Gantt**（默认关闭）。
 2. 同一页的 Sprint Gantt 设置里，点「Google カレンダーから更新」（英文界面是「Update from Google Calendar」），载入最新的法定假日（`README.md` 3.5）。公司假日在同一页逐天添加，或上传 CSV。
-3. 项目只用一个（第 5 节建的那个），在项目设置 → Custom fields 新建字段（`README.md` 3.4）：
+3. 项目只用一个（第 5 节建的那个），在项目设置 → Custom fields 新建两个字段（`README.md` 3.4）：
    - 名称 `種別`，下拉，选项 `テーマ` 和 `一時タスク`，必填，默认 `テーマ`（文字必须完全一致）
-4. 打开项目的 Sprint Gantt 视图，在工具栏的调色板按钮里确认状态颜色的分组。
+   - 名称 `作業`，下拉，选项例如 `調査`、`準備`、`コード`、`テスト`（可以按团队改），不必填。条形按它上色，没填的是灰色
+4. 打开项目的 Sprint Gantt 视图，在工具栏的状态分组按钮（列表图标）里确认状态颜色的分组，在调色板按钮里设「作業」各选项和每个人的颜色。
 
 ## 7. 邀请成员
 
 没配 SMTP 时邀请不会发邮件，由管理员把链接发给对方：
 
-1. 左侧菜单 Members → 右上角「Invite member」，填对方的邮箱，选角色（一般是 Member），点「Send Invitation」。
+1. 左侧菜单 Members → 右上角「Invite member」，填对方的邮箱，选角色，点「Send Invitation」。一般选 Member：能在看板和卡片里编辑，甘特里只能看；要在甘特里排计划的人选 Admin。
 2. 弹出「Invitation created」，里面有邀请链接，点「Copy link」，用聊天工具发给对方。之后在成员列表的待接受邀请那一行，也能再复制一次。
 3. 对方打开链接，看到「Join（工作区名）」，点「Create account」，**用被邀请的那个邮箱**注册（邮箱不同会被拒绝），设好密码，再点「Join workspace」，就进入工作区了。
 4. 已经有账号的人，打开链接后点「Sign in」，登录后接受即可。
