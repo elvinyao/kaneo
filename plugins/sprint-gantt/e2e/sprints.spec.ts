@@ -165,6 +165,19 @@ test.describe("Sprints", () => {
     const page = gantt.page;
     const row = (title: string) =>
       page.locator(".ksg-left-item", { hasText: title });
+    const divider = page.locator(".ksg-left-divider");
+    // The plan is saved before the page redraws it. Wait for the redraw
+    // before the next drag, which aims at where rows are drawn.
+    const drawnAbove = (upper: Locator, lower: Locator) =>
+      expect
+        .poll(async () => {
+          const [u, l] = await Promise.all([
+            upper.boundingBox(),
+            lower.boundingBox(),
+          ]);
+          return Boolean(u && l && u.y < l.y);
+        })
+        .toBe(true);
 
     // Beta above Alpha.
     await dragRow(gantt, "Beta", row("Alpha"), "top");
@@ -173,13 +186,15 @@ test.describe("Sprints", () => {
         (await kaneo.plan(project)).order.filter((id) => id === a || id === b),
       )
       .toEqual([b, a]);
+    await drawnAbove(row("Beta"), row("Alpha"));
 
     // Gamma into the Sprint, then Alpha out of it, below the divider.
     await dragRow(gantt, "Gamma", row("Alpha"), "below");
     await expect
       .poll(async () => (await kaneo.plan(project)).membership[loose])
       .toBe(sprint);
-    await dragRow(gantt, "Alpha", page.locator(".ksg-left-divider"), "below");
+    await drawnAbove(row("Gamma"), divider);
+    await dragRow(gantt, "Alpha", divider, "below");
     await expect
       .poll(async () => (await kaneo.plan(project)).membership[a])
       .toBeUndefined();
