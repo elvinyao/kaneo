@@ -34,6 +34,7 @@ import {
   versionTasks,
 } from "./history-changes.js";
 import { JP_HOLIDAYS } from "./jp-holidays.js";
+import { keepKids } from "./keep-kids.js";
 import { layoutRows } from "./layout.js";
 import { LEFT_WIDTH, LeftColumn } from "./left-column.js";
 import {
@@ -227,6 +228,9 @@ export function SprintGanttView({ workspaceId, projectId }: ProjectViewProps) {
     onCommit: (before, after, target) => void commit(before, after, target),
   });
 
+  // A second click archives only while the same task stays selected.
+  useEffect(() => setConfirmArchive(null), [edit.selectedId]);
+
   const shown = edit.draft ?? model;
   const layout = useMemo(
     () =>
@@ -351,7 +355,20 @@ export function SprintGanttView({ workspaceId, projectId }: ProjectViewProps) {
     });
     return writeTasks("restore", changes);
   };
+  // Saves today's plan as a version first, so the restore can be undone.
   const restoreAll = (version: Version, currentLive: Model) => async () => {
+    try {
+      await historyApi.saveNamed(
+        t("history.beforeRestore", {
+          name: version.name ?? version.id.replace("daily-", ""),
+        }),
+        snapshotOf(currentLive),
+        Object.fromEntries(parentsOf(currentLive)),
+      );
+    } catch {
+      toast.error(t("error.save"));
+      return;
+    }
     await restore(
       Object.entries(version.tasks).map(([id, s]) => ({
         id,
@@ -385,6 +402,7 @@ export function SprintGanttView({ workspaceId, projectId }: ProjectViewProps) {
         { fieldId: data.kindFieldId, value: taskKind },
         { fieldId: data.work.fieldId, value: task.work },
       ],
+      shown: arrangementOf(model),
     });
   };
 
@@ -427,19 +445,23 @@ export function SprintGanttView({ workspaceId, projectId }: ProjectViewProps) {
   const selectedKids =
     selected?.kind === "item" ? selected.item.kids.length : 0;
   const activeLive = editable && !data.isLoading ? live : null;
+  // Members and viewers see the plan but cannot change it here.
+  const viewOnly = !data.canAdmin && !data.isLoading && Boolean(live);
   const confirmingArchive = confirmArchive === edit.selectedId;
-  const archive = (id: string, title: string) => {
+  const archive = async (id: string, title: string) => {
     // Only a task on the gantt can be selected, so Kaneo has it.
     const { status } = data.allTasks.find((x) => x.id === id) as {
       status: string;
     };
     const change = { id, title, status };
-    void archiver.archive(change).then((ok) => {
-      setConfirmArchive(null);
-      if (!ok) return;
-      edit.clearSelection();
-      setArchived(change);
-    });
+    const kept = keepKids(live as Model, id);
+    const ok =
+      (!kept || (await planApi.setArrangement(kept))) &&
+      (await archiver.archive(change));
+    setConfirmArchive(null);
+    if (!ok) return;
+    edit.clearSelection();
+    setArchived(change);
   };
   const unarchive = (change: ArchiveChange) =>
     void archiver.unarchive(change).then((ok) => {
@@ -490,6 +512,15 @@ export function SprintGanttView({ workspaceId, projectId }: ProjectViewProps) {
                   data.canAdmin && past.data && live
                     ? restoreAll(past.data, live)
                     : null,
+                changes:
+                  past.data && live
+                    ? new Set([
+                        ...changed.keys(),
+                        ...versionParentChanges(past.data, live).map(
+                          (c) => c.id,
+                        ),
+                      ]).size
+                    : 0,
                 onLeave: () => setPastId(null),
               }
             : null
@@ -508,7 +539,7 @@ export function SprintGanttView({ workspaceId, projectId }: ProjectViewProps) {
           t={t}
         />
       )}
-      {(data.work.options.length > 0 || activeLive) && (
+      {(data.work.options.length > 0 || activeLive || viewOnly) && (
         <div className="ksg-subbar">
           {data.work.options.length > 0 && (
             <div className="ksg-legend">
@@ -530,6 +561,11 @@ export function SprintGanttView({ workspaceId, projectId }: ProjectViewProps) {
             </div>
           )}
           <span className="ksg-spacer" />
+          {viewOnly && (
+            <span className="ksg-muted ksg-view-only">
+              {t("view.readOnly")}
+            </span>
+          )}
           {archived && !selected && (
             <span className="ksg-row ksg-archived">
               <span className="ksg-muted ksg-truncate">
@@ -553,7 +589,7 @@ export function SprintGanttView({ workspaceId, projectId }: ProjectViewProps) {
                   setConfirmArchive(selectedBar.id);
                   return;
                 }
-                archive(selectedBar.id, selectedBar.title);
+                void archive(selectedBar.id, selectedBar.title);
               }}
             >
               {confirmingArchive

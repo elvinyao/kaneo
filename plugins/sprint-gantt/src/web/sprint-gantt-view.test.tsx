@@ -370,8 +370,12 @@ describe("who may change what", () => {
       });
       await addSprint(host, "S", "2026-12-14", "2026-12-31", ["a"]);
       await openGantt("a");
-      for (const name of ["Save", "Sprint", "Status colours"])
+      for (const name of ["Save version", "Sprint", "Status colours"])
         expect(screen.queryByRole("button", { name })).toBeNull();
+      // Says why nothing can be changed here.
+      expect(
+        screen.getByText("View only: admins change the plan here."),
+      ).toBeTruthy();
       expect(screen.queryByRole("form", { name: "New task" })).toBeNull();
       expect(document.querySelector("[data-hit=handle]")).toBeNull();
       expect(
@@ -400,8 +404,11 @@ describe("who may change what", () => {
   it("gives admins the editing controls", async () => {
     fakeHost({ role: "owner", tasks: [task("a", "2026-12-14", "2026-12-18")] });
     await openGantt("a");
-    for (const name of ["Save", "Sprint", "Status colours", "Colours"])
+    for (const name of ["Save version", "Sprint", "Status colours", "Colours"])
       expect(screen.getByRole("button", { name })).toBeTruthy();
+    expect(
+      screen.queryByText("View only: admins change the plan here."),
+    ).toBeNull();
     expect(screen.getByRole("form", { name: "New task" })).toBeTruthy();
     expect(document.querySelector(".ksg-subbar")).not.toBeNull();
     expect(

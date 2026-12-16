@@ -39,6 +39,8 @@ type Props = {
   past: {
     name: string;
     onRestoreAll: (() => void) | null;
+    // Tasks whose dates or parent the restore would change.
+    changes: number;
     onLeave: () => void;
   } | null;
   t: TranslateFunction;
@@ -46,6 +48,8 @@ type Props = {
 
 export function Toolbar({ view, t, past, ...props }: Props) {
   const [saving, setSaving] = useState(false);
+  // Restoring a whole version takes a second click, naming what it changes.
+  const [confirmRestore, setConfirmRestore] = useState(false);
   const save = props.onSaveVersion;
   return (
     <div className="ksg-toolbar">
@@ -103,6 +107,7 @@ export function Toolbar({ view, t, past, ...props }: Props) {
         value={props.versionId ?? ""}
         onChange={(e) => {
           setSaving(false);
+          setConfirmRestore(false);
           props.onSelectVersion(e.target.value || null);
         }}
       >
@@ -117,8 +122,21 @@ export function Toolbar({ view, t, past, ...props }: Props) {
         <>
           <span className="ksg-past">{past.name}</span>
           {past.onRestoreAll && (
-            <button type="button" onClick={past.onRestoreAll}>
-              {t("history.restoreAll")}
+            <button
+              type="button"
+              className={confirmRestore ? "ksg-alert" : ""}
+              onClick={() => {
+                if (!confirmRestore) {
+                  setConfirmRestore(true);
+                  return;
+                }
+                setConfirmRestore(false);
+                past.onRestoreAll?.();
+              }}
+            >
+              {confirmRestore
+                ? t("history.confirmRestoreAll", { count: past.changes })
+                : t("history.restoreAll")}
             </button>
           )}
           <button
@@ -126,7 +144,10 @@ export function Toolbar({ view, t, past, ...props }: Props) {
             className="ksg-icon"
             aria-label={t("history.leave")}
             title={t("history.leave")}
-            onClick={past.onLeave}
+            onClick={() => {
+              setConfirmRestore(false);
+              past.onLeave();
+            }}
           >
             <X size={16} />
           </button>
@@ -140,17 +161,18 @@ export function Toolbar({ view, t, past, ...props }: Props) {
                 aria-expanded={saving}
                 onClick={() => setSaving((open) => !open)}
               >
-                {t("common.save")}
+                {t("history.saveVersion")}
               </button>
               {saving && (
                 <div
                   role="dialog"
-                  aria-label={t("common.save")}
+                  aria-label={t("history.saveVersion")}
                   className="ksg-popover"
                   onKeyDown={(e) => {
                     if (e.key === "Escape") setSaving(false);
                   }}
                 >
+                  <p className="ksg-muted ksg-hint">{t("history.saveHint")}</p>
                   <VersionForm
                     onSave={async (name) => {
                       await save(name);

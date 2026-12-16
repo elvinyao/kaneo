@@ -30,6 +30,9 @@ test.describe("a viewer", () => {
     await expect(page.locator(".ksg-grip")).toHaveCount(0);
     await expect(gantt.button("Sprint")).toHaveCount(0);
     await expect(gantt.button("Status colours")).toHaveCount(0);
+    await expect(
+      page.getByText("View only: admins change the plan here."),
+    ).toBeVisible();
     // The Sprint's name is plain text: no dialog to open.
     await expect(page.locator(".ksg-left-group .ksg-link")).toHaveCount(0);
 

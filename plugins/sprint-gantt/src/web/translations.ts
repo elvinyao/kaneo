@@ -1,7 +1,10 @@
 import type { Translations } from "@kaneo/plugin-sdk/web";
 
 const enUS = {
-  view: { title: "Sprint gantt" },
+  view: {
+    title: "Sprint gantt",
+    readOnly: "View only: admins change the plan here.",
+  },
   weekdays: "Su,Mo,Tu,We,Th,Fr,Sa",
   scale: { day: "Day", week: "Week", month: "Month", quarter: "Quarter" },
   toolbar: {
@@ -44,7 +47,8 @@ const enUS = {
   archive: {
     selected: "Archive selected",
     confirm: "Archive “{{name}}”",
-    confirmWithKids: "Archive “{{name}}”, keep its {{count}} sub-tasks",
+    confirmWithKids:
+      "Archive “{{name}}”; its {{count}} sub-tasks stay in its place",
     done: "Archived “{{name}}”",
     undo: "Undo",
   },
@@ -72,6 +76,11 @@ const enUS = {
     unarchived: "put back",
     unarchive: "Put back on the gantt",
     restoreAll: "Restore this version",
+    confirmRestoreAll: "Replace the current plan ({{count}} task(s) change)",
+    beforeRestore: "Before restoring {{name}}",
+    saveVersion: "Save version",
+    saveHint:
+      "Edits save on their own. This keeps a copy of the plan to look back at.",
     leave: "Back to now",
     plan: {
       sprintAdded: "Sprint {{name}} added",
@@ -116,7 +125,10 @@ const enUS = {
 };
 
 const jaJP: typeof enUS = {
-  view: { title: "スプリントガント" },
+  view: {
+    title: "スプリントガント",
+    readOnly: "閲覧のみ：ここで計画を変えられるのは管理者です。",
+  },
   weekdays: "日,月,火,水,木,金,土",
   scale: { day: "日", week: "週", month: "月", quarter: "四半期" },
   toolbar: {
@@ -159,7 +171,8 @@ const jaJP: typeof enUS = {
   archive: {
     selected: "選択をアーカイブ",
     confirm: "「{{name}}」をアーカイブ",
-    confirmWithKids: "「{{name}}」をアーカイブ（子タスク {{count}} 件は残る）",
+    confirmWithKids:
+      "「{{name}}」をアーカイブ（子タスク {{count}} 件はその位置に残る）",
     done: "「{{name}}」をアーカイブしました",
     undo: "元に戻す",
   },
@@ -187,6 +200,11 @@ const jaJP: typeof enUS = {
     unarchived: "元に戻した",
     unarchive: "ガントに戻す",
     restoreAll: "このバージョンに戻す",
+    confirmRestoreAll: "現在の計画を置き換える（{{count}} 件のタスクが変わる）",
+    beforeRestore: "{{name}} に戻す前",
+    saveVersion: "版を保存",
+    saveHint:
+      "変更は自動で保存されます。ここでは今の計画を後で見返せるように残します。",
     leave: "現在に戻る",
     plan: {
       sprintAdded: "スプリント {{name}} を追加",
@@ -231,7 +249,10 @@ const jaJP: typeof enUS = {
 };
 
 const zhCN: typeof enUS = {
-  view: { title: "Sprint 甘特" },
+  view: {
+    title: "Sprint 甘特",
+    readOnly: "只读：只有管理员能在这里修改计划。",
+  },
   weekdays: "日,一,二,三,四,五,六",
   scale: { day: "日", week: "周", month: "月", quarter: "季度" },
   toolbar: {
@@ -274,7 +295,7 @@ const zhCN: typeof enUS = {
   archive: {
     selected: "归档选中",
     confirm: "归档「{{name}}」",
-    confirmWithKids: "归档「{{name}}」（{{count}} 个子 task 留下）",
+    confirmWithKids: "归档「{{name}}」（{{count}} 个子 task 留在原处）",
     done: "已归档「{{name}}」",
     undo: "撤销",
   },
@@ -302,6 +323,10 @@ const zhCN: typeof enUS = {
     unarchived: "已恢复",
     unarchive: "放回甘特",
     restoreAll: "恢复这个版本",
+    confirmRestoreAll: "替换当前计划（{{count}} 个 task 会变）",
+    beforeRestore: "恢复 {{name}} 之前",
+    saveVersion: "保存版本",
+    saveHint: "修改会自动保存。这里是给当前计划留一份，以后可以回看。",
     leave: "回到现在",
     plan: {
       sprintAdded: "新建 Sprint {{name}}",

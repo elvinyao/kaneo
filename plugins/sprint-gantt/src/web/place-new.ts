@@ -15,7 +15,10 @@ export type NewPlace = {
 
 // Where a task made from the toolbar goes: from the later of today and the
 // start of its Sprint (or parent). Top-level tasks take a new row at the
-// bottom; sub-tasks take the first lane with room.
+// bottom; sub-tasks take the first lane with room. A sub-task that would run
+// past the end of a parent still running then is moved earlier to end with
+// it, never before the parent starts; one under a parent already over keeps
+// its start, since new work does not go in the past.
 export function placeNew(
   model: Model,
   where: NewWhere,
@@ -27,8 +30,18 @@ export function placeNew(
     from: number,
     taken: { row: number; span: { id: string; start: number; end: number } }[],
     rows: number,
+    within?: { start: number; end: number },
   ) => {
-    const start = calendar.nextWork(from);
+    let start = calendar.nextWork(from);
+    if (
+      within &&
+      within.end >= start &&
+      calendar.endOf(start, workdays) > within.end
+    )
+      start = Math.max(
+        calendar.addWork(calendar.previousWork(within.end), 1 - workdays),
+        calendar.nextWork(within.start),
+      );
     const end = calendar.endOf(start, workdays);
     const bar = { id: "", start, end };
     let slot = 0;
@@ -46,6 +59,7 @@ export function placeNew(
       Math.max(parent.start, today),
       parent.kids.map((k) => ({ row: k.lane, span: k })),
       parent.kids.length ? parent.lanes : 0,
+      parent,
     );
   }
   const frame = model.frames.find((f) => f.id === where.sprintId);

@@ -2,6 +2,7 @@ import { useKaneoApi, useT, useToast } from "@kaneo/plugin-sdk/web";
 import { useQueryClient } from "@tanstack/react-query";
 import { isoFromDay, ymdFromDay } from "../shared/day.js";
 import type { Plan } from "../shared/plan.js";
+import type { Arrangement } from "./model.js";
 import type { NewWhere } from "./place-new.js";
 import { useHistoryApi } from "./use-history-api.js";
 import { kindsKey, planKey, relationsKey } from "./use-gantt-data.js";
@@ -19,6 +20,9 @@ type Input = {
   assigneeId: string | null;
   // 種別 (a sub-task takes its parent's) and 作業.
   fields: Field[];
+  // Where the gantt shows every task now. Saved along with the new task, so
+  // tasks never placed (made on the board) keep their rows above it.
+  shown: Arrangement;
 };
 
 // Creates a task from the toolbar form and puts it in its row.
@@ -58,7 +62,9 @@ export function useCreateTask(projectId: string) {
       }
       const plan = queryClient.getQueryData<Plan>(planKey(projectId));
       if (plan) {
-        const { membership, rows, lanes } = plan;
+        const { membership } = plan;
+        const rows = { ...plan.rows, ...input.shown.rows };
+        const lanes = { ...plan.lanes, ...input.shown.lanes };
         await planApi.setArrangement(
           where.kind === "kid"
             ? { membership, rows, lanes: { ...lanes, [task.id]: input.slot } }

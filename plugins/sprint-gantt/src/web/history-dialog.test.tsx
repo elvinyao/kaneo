@@ -527,6 +527,13 @@ describe("looking at a past version", () => {
     fireEvent.click(
       await screen.findByRole("button", { name: "Restore this version" }),
     );
+    // A second click, naming how many tasks change: "a" and "kid".
+    expect(host.updateTask).not.toHaveBeenCalled();
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: "Replace the current plan (2 task(s) change)",
+      }),
+    );
     await waitFor(() =>
       expect(screen.getByRole("button", { name: "Sprint" })).toBeTruthy(),
     );
@@ -540,6 +547,30 @@ describe("looking at a past version", () => {
     });
     const plan = (await host.server.call("viewer", "GET", `${P}/plan`)).body;
     expect(plan.sprints.map((s: { name: string }) => s.name)).toEqual(["S"]);
+    // Today's plan was kept as a version first, so the restore can be undone.
+    const saved = (await host.server.call("viewer", "GET", `${P}/versions`))
+      .body as { name: string | null }[];
+    expect(saved.map((v) => v.name)).toContain("Before restoring v1");
+  });
+
+  it("restores nothing when today's plan cannot be kept first", async () => {
+    const host = await pastVersion("owner");
+    host.fail(`POST ${P}/versions`);
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Restore this version" }),
+    );
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: "Replace the current plan (2 task(s) change)",
+      }),
+    );
+    await waitFor(() =>
+      expect(host.toast.error).toHaveBeenCalledWith(
+        "Could not save the change. Try again.",
+      ),
+    );
+    expect(host.updateTask).not.toHaveBeenCalled();
+    expect(document.querySelector(".ksg-past")?.textContent).toBe("v1");
   });
 
   it("shows and restores saved parent links when restoring a version", async () => {
@@ -569,6 +600,11 @@ describe("looking at a past version", () => {
     fireEvent.click(
       await screen.findByRole("button", { name: "Restore this version" }),
     );
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: "Replace the current plan (1 task(s) change)",
+      }),
+    );
     await waitFor(() =>
       expect(host.relations).toContainEqual(subtask("p", "k")),
     );
@@ -579,6 +615,11 @@ describe("looking at a past version", () => {
     host.fail(`POST ${P}/plan/restore`);
     fireEvent.click(
       await screen.findByRole("button", { name: "Restore this version" }),
+    );
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: "Replace the current plan (2 task(s) change)",
+      }),
     );
     await waitFor(() =>
       expect(host.toast.error).toHaveBeenCalledWith(
@@ -592,21 +633,23 @@ describe("looking at a past version", () => {
     const host = fakeHost({ tasks: [task("a", "2026-12-14", "2026-12-18")] });
     await openGantt("a");
     await dailySaved(host);
-    fireEvent.click(screen.getByRole("button", { name: "Save" }));
-    const pop = screen.getByRole("dialog", { name: "Save" });
+    fireEvent.click(screen.getByRole("button", { name: "Save version" }));
+    const pop = screen.getByRole("dialog", { name: "Save version" });
+    // Edits need no saving; this keeps a copy.
+    expect(pop.textContent).toContain("Edits save on their own.");
     fireEvent.keyDown(pop, { key: "a" });
-    expect(screen.getByRole("dialog", { name: "Save" })).toBeTruthy();
+    expect(screen.getByRole("dialog", { name: "Save version" })).toBeTruthy();
     fireEvent.keyDown(pop, { key: "Escape" });
-    expect(screen.queryByRole("dialog", { name: "Save" })).toBeNull();
+    expect(screen.queryByRole("dialog", { name: "Save version" })).toBeNull();
 
-    fireEvent.click(screen.getByRole("button", { name: "Save" }));
-    const open = screen.getByRole("dialog", { name: "Save" });
+    fireEvent.click(screen.getByRole("button", { name: "Save version" }));
+    const open = screen.getByRole("dialog", { name: "Save version" });
     fireEvent.change(within(open).getByLabelText("Version name"), {
       target: { value: "Quick snap" },
     });
     fireEvent.click(within(open).getByRole("button", { name: "Save" }));
     await waitFor(() =>
-      expect(screen.queryByRole("dialog", { name: "Save" })).toBeNull(),
+      expect(screen.queryByRole("dialog", { name: "Save version" })).toBeNull(),
     );
     const picker = screen.getByLabelText("Versions") as HTMLSelectElement;
     await waitFor(() =>
@@ -634,6 +677,20 @@ describe("daily snapshots", () => {
       await within(dialog).findByRole("button", { name: /12\/15/ }),
     );
     expect(await screen.findByText("2026-12-15")).toBeTruthy();
+
+    // Restoring it keeps today's plan first, named after the day.
+    fireEvent.click(
+      screen.getByRole("button", { name: "Restore this version" }),
+    );
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: "Replace the current plan (0 task(s) change)",
+      }),
+    );
+    await waitFor(() => expect(document.querySelector(".ksg-past")).toBeNull());
+    const saved = (await host.server.call("viewer", "GET", `${P}/versions`))
+      .body as { name: string | null }[];
+    expect(saved.map((v) => v.name)).toContain("Before restoring 2026-12-15");
   });
 
   it("shows a version's own dates right after a drag Kaneo has not shown yet", async () => {

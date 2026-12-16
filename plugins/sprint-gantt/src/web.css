@@ -145,6 +145,8 @@ div.ksg-drop-target {
 .ksg-picker-option[aria-pressed="true"] { font-weight: 600; }
 .ksg-picker-empty { padding: 0.35rem 0.5rem; font-size: 0.8125rem; }
 .ksg-archived { gap: 0.4rem; min-width: 0; max-width: 32rem; }
+.ksg-view-only { font-size: 0.8125rem; }
+.ksg-hint { margin: 0 0 0.4rem; font-size: 0.75rem; line-height: 1.4; }
 .ksg-left-divider { position: absolute; left: 0; right: 0; border-bottom: 2px solid var(--border); }
 
 /* Timeline: scrolls sideways under a fixed left column. */

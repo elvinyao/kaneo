@@ -8,7 +8,14 @@ import {
 } from "@testing-library/react";
 import { describe, expect, it } from "vite-plus/test";
 import { dayFromYmd } from "../shared/day.js";
-import { addSprint, openGantt, setupGanttTests } from "./test-gantt.js";
+import {
+  addSprint,
+  openGantt,
+  select,
+  setupGanttTests,
+  shape,
+  timeline,
+} from "./test-gantt.js";
 import {
   COLUMNS,
   fakeHost,
@@ -134,8 +141,9 @@ describe("creating from the inline bar", () => {
       assigneeId: null,
     });
     expect(host.works.has("new-1")).toBe(false);
+    // "a" was never placed; it keeps its row above the new task.
     await waitFor(async () =>
-      expect((await plan(host)).rows).toEqual({ "new-1": 1 }),
+      expect((await plan(host)).rows).toEqual({ a: 0, "new-1": 1 }),
     );
     expect((await plan(host)).membership).toEqual({});
   });
@@ -174,8 +182,59 @@ describe("creating from the inline bar", () => {
     ) as HTMLInputElement;
     expect(days.value).toBe("3");
     fireEvent.change(days, { target: { value: "0" } });
+    fireEvent.blur(days);
     expect(days.value).toBe("1");
+    fireEvent.change(days, { target: { value: "999" } });
+    fireEvent.blur(days);
+    expect(days.value).toBe("250");
     expect(host.tasks()).toHaveLength(1);
+  });
+
+  it("lets the working days be cleared and retyped", async () => {
+    const host = fakeHost({ tasks: [task("a", "2026-12-14", "2026-12-18")] });
+    await openGantt("a");
+    const form = screen.getByRole("form", { name: "New task" });
+    const days = within(form).getByLabelText(
+      "Working days",
+    ) as HTMLInputElement;
+    fireEvent.change(days, { target: { value: "" } });
+    expect(days.value).toBe("");
+    fireEvent.change(days, { target: { value: "5" } });
+    expect(days.value).toBe("5");
+    createTask();
+    await waitFor(() => expect(created(host)).toBeTruthy());
+    expect(created(host)).toMatchObject({
+      startDate: iso("2026-12-15"),
+      dueDate: iso("2026-12-21"),
+    });
+  });
+
+  it("aims at the selected task only while it stays selected", async () => {
+    const host = fakeHost({
+      tasks: [
+        task("a", "2026-12-14", "2026-12-18"),
+        task("b", "2026-12-14", "2026-12-18"),
+      ],
+    });
+    await addSprint(host, "S", "2026-12-14", "2027-01-08", ["a", "b"]);
+    await openGantt("a");
+    const form = screen.getByRole("form", { name: "New task" });
+    const place = () =>
+      within(form).getByRole("button", { name: "Put in" }).textContent;
+    expect(place()).toBe("S (top level)");
+    select(shape("bar", "a"));
+    expect(place()).toBe("Sub-task of a");
+    fireEvent.keyDown(timeline(), { key: "Escape" });
+    expect(place()).toBe("S (top level)");
+
+    // A place picked in the list stays after the selection goes.
+    select(shape("bar", "a"));
+    putIn(form, "No Sprint");
+    expect(place()).toBe("No Sprint");
+    fireEvent.keyDown(timeline(), { key: "Escape" });
+    expect(place()).toBe("No Sprint");
+    select(shape("bar", "b"));
+    expect(place()).toBe("Sub-task of b");
   });
 
   it("keeps the typed name and says so when the task could not be created", async () => {
@@ -253,7 +312,7 @@ describe("creating a sub-task", () => {
       dueDate: iso("2026-12-16"),
     });
     await waitFor(async () =>
-      expect((await plan(host)).lanes).toEqual({ "new-1": 1 }),
+      expect((await plan(host)).lanes).toEqual({ kid: 0, "new-1": 1 }),
     );
   });
 
@@ -306,6 +365,7 @@ describe("useCreateTask before the plan is loaded", () => {
         status: "to-do",
         assigneeId: null,
         fields: [],
+        shown: { membership: {}, rows: {}, lanes: {} },
       }),
     ).toBe(true);
     expect(created(host)).toBeTruthy();

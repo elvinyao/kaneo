@@ -39,16 +39,23 @@ const decode = (value: string): NewWhere => {
     : { kind: "item", sprintId: id || null };
 };
 
+// The working days typed so far: empty while being retyped, 1 to 250 once used.
+const daysOf = (typed: string) =>
+  Math.min(Math.max(Math.trunc(Number(typed)) || 1, 1), 250);
+
 // Permanent inline bar for admins to add tasks rapidly. Submitting clears only
 // the name so the next task keeps the same target, 種別, 作業 and assignee.
 export function CreateBar(props: Props) {
   const { model, t } = props;
   const fallback = encode({ kind: "item", sprintId: props.sprintId });
   const [title, setTitle] = useState("");
-  const [where, setWhere] = useState(fallback);
+  // The place picked in the list, and the one the selected task suggests,
+  // which wins only while that task stays selected.
+  const [chosen, setChosen] = useState(fallback);
+  const [suggested, setSuggested] = useState<string | null>(null);
   const [kind, setKind] = useState(props.kindOptions[0] ?? "");
   const [work, setWork] = useState("");
-  const [workdays, setWorkdays] = useState(3);
+  const [days, setDays] = useState("3");
   const [assigneeId, setAssigneeId] = useState("");
   const [busy, setBusy] = useState(false);
 
@@ -69,24 +76,19 @@ export function CreateBar(props: Props) {
       label: t("create.under", { title: item.title }),
     })),
   ]);
+  const where = suggested ?? chosen;
   const picked = options.some((o) => o.value === where) ? where : fallback;
   const isKid = picked.startsWith("kid:");
 
-  // Selecting a task on the gantt aims the next task at it.
+  // Selecting a task on the gantt aims the next task at it; deselecting
+  // goes back to the place picked in the list.
   useEffect(() => {
-    if (!props.selectedId) return;
-    for (const item of [
-      ...model.frames.flatMap((f) => f.items),
-      ...model.loose,
-    ]) {
-      if (
-        item.id === props.selectedId ||
-        item.kids.some((k) => k.id === props.selectedId)
-      ) {
-        setWhere(encode({ kind: "kid", parentId: item.id }));
-        return;
-      }
-    }
+    const item = [...model.frames.flatMap((f) => f.items), ...model.loose].find(
+      (i) =>
+        i.id === props.selectedId ||
+        i.kids.some((k) => k.id === props.selectedId),
+    );
+    setSuggested(item ? encode({ kind: "kid", parentId: item.id }) : null);
     // The model is read only when the selection changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [props.selectedId]);
@@ -100,7 +102,7 @@ export function CreateBar(props: Props) {
       where: decode(picked),
       kind: isKid ? null : kind || null,
       work: work || null,
-      workdays,
+      workdays: daysOf(days),
       assigneeId: assigneeId || null,
     });
     setBusy(false);
@@ -127,7 +129,10 @@ export function CreateBar(props: Props) {
         noMatch={t("create.noMatch")}
         value={picked}
         options={options}
-        onChange={setWhere}
+        onChange={(value) => {
+          setChosen(value);
+          setSuggested(null);
+        }}
       />
       {props.kindOptions.length > 0 && !isKid && (
         <select
@@ -168,8 +173,9 @@ export function CreateBar(props: Props) {
           max={250}
           aria-label={t("create.workdays")}
           title={t("create.workdays")}
-          value={workdays}
-          onChange={(e) => setWorkdays(Math.max(1, Number(e.target.value)))}
+          value={days}
+          onChange={(e) => setDays(e.target.value)}
+          onBlur={() => setDays(String(daysOf(days)))}
         />
         <span className="ksg-muted">{t("create.daysUnit")}</span>
       </label>

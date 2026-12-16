@@ -151,11 +151,18 @@ test.describe("history", () => {
     await gantt.button("History").click();
     await version.click();
     await gantt.button("Restore this version").click();
+    await gantt.button("Replace the current plan (1 task(s) change)").click();
     await expect(gantt.page.locator(".ksg-past")).toHaveCount(0);
     await expect
       .poll(() => kaneo.dates(kid))
       .toEqual({ start: "2026-12-16", end: "2026-12-18" });
     expect((await kaneo.plan(project)).membership[parent]).toBe(sprint);
+    // Today's plan was kept first, so the restore can be undone.
+    const versions: { name: string | null }[] = await kaneo.call(
+      "GET",
+      `plugins/sprint-gantt/projects/${project.id}/versions`,
+    );
+    expect(versions.map((v) => v.name)).toContain("Before restoring Baseline");
   });
 
   test("pulls back a sub-task changed outside the gantt", async ({

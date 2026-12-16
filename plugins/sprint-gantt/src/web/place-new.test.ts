@@ -48,6 +48,20 @@ describe("placeNew", () => {
     ).toEqual({ start: today, end: today, slot: 0 });
   });
 
+  it("moves a sub-task earlier to end with its parent", () => {
+    // p runs 12/14–12/18: three days from today would end on 12/17, four on 12/18.
+    expect(
+      placeNew(m, { kind: "kid", parentId: "p" }, 4, today, calendar),
+    ).toEqual({ start: today, end: d("2026-12-18"), slot: 1 });
+    expect(
+      placeNew(m, { kind: "kid", parentId: "p" }, 5, today, calendar),
+    ).toEqual({ start: d("2026-12-14"), end: d("2026-12-18"), slot: 1 });
+    // Longer than the parent: it starts with it and runs past its end.
+    expect(
+      placeNew(m, { kind: "kid", parentId: "p" }, 7, today, calendar),
+    ).toEqual({ start: d("2026-12-14"), end: d("2026-12-22"), slot: 1 });
+  });
+
   it("starts on the next working day, even for a parent that is gone", () => {
     const saturday = d("2026-12-19");
     expect(
