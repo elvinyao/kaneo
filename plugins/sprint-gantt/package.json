@@ -1,6 +1,6 @@
 {
 	"name": "kaneo-plugin-sprint-gantt",
-	"version": "0.3.1",
+	"version": "0.3.2",
 	"private": true,
 	"description": "Gantt view with Sprint frames, nested period boxes and working-day calendars",
 	"license": "MIT",
