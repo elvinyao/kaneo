@@ -12,6 +12,7 @@
 
 - 已发布的 Kaneo（到 v2.53.0 为止）还没有插件系统，官方 image 装不了这个插件。所以这里从本仓库的源码打 Kaneo，再放入插件。
 - 这个 image 里是还没发布的开发版 Kaneo，数据库结构也是开发中的。以后官方版本的数据库迁移不一定能从这里直接升级。请用单独的实例和数据库，不要用正在使用的正式数据库。
+- 只支持一个 Kaneo 容器（一个 API 进程）：不要用 `docker compose up --scale`、Swarm 或 Kubernetes 开多个副本。插件的读改写锁只在一个进程内有效，插件存储又没有 compare-and-set，多个实例同时写会互相覆盖计划、历史的每日索引和版本列表。
 - 等带插件系统的版本发布后，就不需要自己打 Kaneo 了：用官方 image，把 `instance/` 这样的文件夹挂到 `/kaneo` 即可（见 `examples/instance/README.md`）。
 
 ## 2. 打包 image

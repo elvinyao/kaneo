@@ -216,6 +216,7 @@ curl -fsS https://kaneo.example.com/api/health
 
 ## 9. 上线前检查
 
+- [ ] 只有一个 `kaneo` 容器（不能开多个副本，原因见 `README.md` 第 1 节）
 - [ ] 登录页只有「Continue with SSO」，没有密码表单和访客入口
 - [ ] 一个测试用的普通账号：第一次登录自动建账号，看得到邀请，接受后进入工作区
 - [ ] viewer 角色打开甘特：没有拖动把手和编辑按钮

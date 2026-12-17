@@ -178,6 +178,7 @@ curl -fsS http://kaneo-vm.example.local:5173/api/health
 
 ## 9. 上线前检查
 
+- [ ] 只有一个 `kaneo` 容器（不能开多个副本，原因见 `README.md` 第 1 节）
 - [ ] `http://kaneo-vm.example.local:5173` 从内网的另一台电脑能打开
 - [ ] 第一个账号是负责人自己的（Admin 菜单能打开）
 - [ ] 不用邀请链接直接注册，会被拒绝（`DISABLE_REGISTRATION=true` 生效）
