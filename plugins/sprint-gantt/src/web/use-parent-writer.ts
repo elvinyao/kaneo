@@ -1,4 +1,9 @@
-import { useKaneoApi, useT, useToast } from "@kaneo/plugin-sdk/web";
+import {
+  useKaneoApi,
+  useProjectView,
+  useT,
+  useToast,
+} from "@kaneo/plugin-sdk/web";
 import { useQueryClient } from "@tanstack/react-query";
 import type { ParentChange } from "../shared/history.js";
 import type { Relation } from "./model.js";
@@ -14,7 +19,7 @@ type Options = {
 };
 
 // Moves tasks under another parent, or out to the top, in Kaneo, then logs
-// what moved. Kaneo has no move: the old link goes first, then the new one is
+// what moved. Kaneo has no move: the old links go first, then the new one is
 // made, so a failure in between leaves a top-level task, never one with two
 // parents. The history records where each task really ended up.
 export function useParentWriter(projectId: string) {
@@ -23,23 +28,41 @@ export function useParentWriter(projectId: string) {
   const history = useHistoryApi(projectId);
   const toast = useToast();
   const t = useT();
+  const { allTasks } = useProjectView();
+  const titleOf = (id: string) =>
+    allTasks.find((x) => x.id === id)?.title ?? "";
 
   return async (changes: ParentChange[], o: Options) => {
     const done: ParentChange[] = [];
     let ok = true;
-    for (const change of changes) {
+    for (const move of changes) {
+      // Every parent Kaneo has for the task goes, not just the one drawn:
+      // the gantt draws a sub-task on its own when its parent is filtered
+      // out, has no dates or is a sub-task itself.
+      const links = o.relations.filter(
+        (r) => r.relationType === "subtask" && r.targetTaskId === move.id,
+      );
+      const ref = ({ sourceTaskId: id }: Relation) => ({
+        id,
+        title: move.from && id === move.from.id ? move.from.title : titleOf(id),
+      });
+      const deleted: Relation[] = [];
       try {
-        const link = o.relations.find(
-          (r) =>
-            r.relationType === "subtask" &&
-            r.targetTaskId === change.id &&
-            r.sourceTaskId === change.from?.id,
-        );
-        if (link) await kaneo.delete(`/task-relation/${link.id}`);
+        for (const link of links) {
+          await kaneo.delete(`/task-relation/${link.id}`);
+          deleted.push(link);
+        }
       } catch {
         ok = false;
+        // Old data with two parents can lose one before a delete fails.
+        const [gone] = deleted;
+        if (gone) done.push({ ...move, from: ref(gone), to: null });
         continue;
       }
+      // The parent the gantt drew, else the one Kaneo had.
+      const was =
+        links.find((r) => r.sourceTaskId === move.from?.id) ?? links[0];
+      const change: ParentChange = { ...move, from: was ? ref(was) : null };
       if (!change.to) {
         done.push(change);
         continue;

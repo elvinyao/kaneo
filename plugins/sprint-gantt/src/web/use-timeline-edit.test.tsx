@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { fireEvent, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vite-plus/test";
 import {
   addSprint,
@@ -234,6 +234,47 @@ describe("rows and lanes", () => {
     await waitFor(() => expect(y(shape("bar", "b"))).toBe(topA));
   });
 
+  it("keeps the Sprint and row of a task the filters hide when another is dragged", async () => {
+    const host = fakeHost({
+      tasks: [
+        task("a", "2026-12-14", "2026-12-15"),
+        task("h", "2026-12-16", "2026-12-17"),
+        task("b", "2026-12-17", "2026-12-18"),
+      ],
+      hidden: ["h"],
+    });
+    const id = await addSprint(host, "S", "2026-12-14", "2027-01-08", [
+      "a",
+      "h",
+      "b",
+    ]);
+    await host.server.call("owner", "PUT", `${P}/arrangement`, {
+      rev: (await plan(host)).rev,
+      membership: { a: id, h: id, b: id },
+      rows: { a: 0, h: 1, b: 2 },
+      lanes: {},
+    });
+    await openGantt("a");
+    expect(document.querySelector('[data-hit=bar][data-id="h"]')).toBeNull();
+    const [a, b] = [shape("bar", "a"), shape("bar", "b")];
+    dragBy(b, 0, { dy: y(a) - y(b) });
+    await waitFor(async () =>
+      expect((await plan(host)).rows).toMatchObject({ b: 0, a: 1 }),
+    );
+    const saved = await plan(host);
+    expect(saved.rows).toEqual({ b: 0, a: 1, h: 2 });
+    expect(saved.membership).toEqual({ a: id, h: id, b: id });
+    // With the filters cleared, h is back in S, under a.
+    act(() => host.hide([]));
+    await waitFor(() =>
+      expect(
+        [...document.querySelectorAll(".ksg-left-head .ksg-link")].map(
+          (link) => link.textContent,
+        ),
+      ).toEqual(["b", "a", "h"]),
+    );
+  });
+
   it("lights the row the task will land in, and logs the move by name", async () => {
     const host = fakeHost({
       role: "owner",
@@ -449,6 +490,32 @@ describe("rows and lanes", () => {
     await waitFor(() =>
       expect(host.relations).not.toContainEqual(subtask("parent", "k1")),
     );
+  });
+
+  it("leaves one parent when a sub-task drawn on its own, its parent filtered out, is dragged into a box", async () => {
+    const host = fakeHost({
+      tasks: [
+        task("p", "2026-12-14", "2026-12-25"),
+        task("k", "2026-12-18", "2026-12-18"),
+        task("p2", "2026-12-14", "2026-12-25"),
+        task("k2", "2026-12-15", "2026-12-16"),
+      ],
+      relations: [subtask("p", "k"), subtask("p2", "k2")],
+      hidden: ["p"],
+    });
+    await openGantt("p2");
+    // Its parent is not drawn, so k sits on a row of its own.
+    expect(shape("bar", "k").dataset.container).toBe("");
+    // k fits beside k2 in lane 0 of p2.
+    dragBy(shape("bar", "k"), 0, {
+      dy: y(shape("bar", "k2")) - y(shape("bar", "k")),
+    });
+    await waitFor(() =>
+      expect(host.relations).toContainEqual(subtask("p2", "k")),
+    );
+    expect(host.relations.filter((r) => r.targetTaskId === "k")).toEqual([
+      subtask("p2", "k"),
+    ]);
   });
 
   it("drags grips in the left column to reorder, reparent, unparent and cancel", async () => {

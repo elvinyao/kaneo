@@ -102,6 +102,50 @@ describe("archiving the selected task", () => {
     );
   });
 
+  it("keeps the Sprint and row of a task the filters hide when a parent is archived", async () => {
+    const host = fakeHost({
+      role: "owner",
+      tasks: [
+        task("parent", "2026-12-14", "2026-12-25"),
+        task("kid", "2026-12-15", "2026-12-16"),
+        task("h", "2026-12-16", "2026-12-17"),
+        task("solo", "2026-12-17", "2026-12-18"),
+      ],
+      relations: [subtask("parent", "kid")],
+      hidden: ["h"],
+    });
+    const P = `/projects/${PROJECT}`;
+    const sprint = await addSprint(host, "S", "2026-12-14", "2027-01-08", [
+      "parent",
+      "h",
+      "solo",
+    ]);
+    await host.server.call("owner", "PUT", `${P}/arrangement`, {
+      rev: (await host.server.call("viewer", "GET", `${P}/plan`)).body.rev,
+      membership: { parent: sprint, h: sprint, solo: sprint },
+      rows: { parent: 0, h: 1, solo: 2 },
+      lanes: {},
+    });
+    await openGantt("parent");
+    select(shape("box", "parent"));
+    fireEvent.click(screen.getByRole("button", { name: "Archive selected" }));
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: "Archive “parent”; its 1 sub-tasks stay in its place",
+      }),
+    );
+    await waitFor(() => expect(statusOf(host, "parent")).toBe("archived"));
+    const plan = (await host.server.call("viewer", "GET", `${P}/plan`)).body;
+    // kid takes the row right under its parent; h stays under them.
+    expect(plan.rows).toEqual({ parent: 0, kid: 1, h: 2, solo: 3 });
+    expect(plan.membership).toEqual({
+      parent: sprint,
+      kid: sprint,
+      h: sprint,
+      solo: sprint,
+    });
+  });
+
   it("archives a sub-task too, and hides the undo while a task is selected", async () => {
     const host = fakeHost({
       role: "owner",

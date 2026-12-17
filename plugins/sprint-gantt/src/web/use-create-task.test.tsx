@@ -148,6 +148,62 @@ describe("creating from the inline bar", () => {
     expect((await plan(host)).membership).toEqual({});
   });
 
+  it("keeps the row of a task the filters hide, and adds the new one below", async () => {
+    const host = fakeHost({
+      tasks: [
+        task("h", "2026-12-14", "2026-12-15"),
+        task("a", "2026-12-14", "2026-12-16"),
+      ],
+      hidden: ["h"],
+    });
+    const id = await addSprint(host, "S", "2026-12-14", "2027-01-08", [
+      "h",
+      "a",
+    ]);
+    await host.server.call("owner", "PUT", `${P}/arrangement`, {
+      rev: (await plan(host)).rev,
+      membership: { h: id, a: id },
+      rows: { h: 0, a: 1 },
+      lanes: {},
+    });
+    await openGantt("a");
+    createTask();
+    await waitFor(async () =>
+      expect((await plan(host)).rows).toHaveProperty("new-1"),
+    );
+    const saved = await plan(host);
+    expect(saved.rows).toEqual({ h: 0, a: 1, "new-1": 2 });
+    expect(saved.membership).toEqual({ h: id, a: id, "new-1": id });
+  });
+
+  it("puts the new task below a hidden task at the bottom of its Sprint", async () => {
+    const host = fakeHost({
+      tasks: [
+        task("a", "2026-12-14", "2026-12-16"),
+        task("h", "2026-12-14", "2026-12-15"),
+      ],
+      hidden: ["h"],
+    });
+    const id = await addSprint(host, "S", "2026-12-14", "2027-01-08", [
+      "a",
+      "h",
+    ]);
+    await host.server.call("owner", "PUT", `${P}/arrangement`, {
+      rev: (await plan(host)).rev,
+      membership: { a: id, h: id },
+      rows: { a: 0, h: 1 },
+      lanes: {},
+    });
+    await openGantt("a");
+    createTask();
+    await waitFor(async () =>
+      expect((await plan(host)).rows).toHaveProperty("new-1"),
+    );
+    const saved = await plan(host);
+    expect(saved.rows).toEqual({ a: 0, h: 1, "new-1": 2 });
+    expect(saved.membership).toEqual({ a: id, h: id, "new-1": id });
+  });
+
   it("falls back to the first column, or to-do when the board has none", async () => {
     const finals = COLUMNS.map((c) => ({ ...c, isFinal: true }));
     const host = fakeHost({

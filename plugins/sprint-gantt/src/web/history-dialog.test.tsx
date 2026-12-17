@@ -349,6 +349,66 @@ describe("moves and archiving", () => {
     vi.setSystemTime(NOW);
   });
 
+  it("offers no put-back for a move of a task the filters hide", async () => {
+    const host = fakeHost({
+      role: "owner",
+      tasks: [
+        task("a", "2026-12-14", "2026-12-15"),
+        task("h", "2026-12-17", "2026-12-18"),
+      ],
+      hidden: ["h"],
+    });
+    await host.server.call("owner", "POST", `${P}/history`, {
+      reason: "move",
+      tasks: [],
+      moved: [
+        {
+          id: "h",
+          title: "h",
+          from: { frameId: null, row: 0 },
+          to: { frameId: null, row: 1 },
+        },
+      ],
+    });
+    await openGantt("a");
+    const dialog = await openHistory();
+    expect(
+      await within(dialog).findByText("No Sprint, row 1 → No Sprint, row 2"),
+    ).toBeTruthy();
+    expect(
+      within(dialog).queryByRole("button", { name: "Put back where it was" }),
+    ).toBeNull();
+    expect(within(dialog).getByText("hidden by the filters")).toBeTruthy();
+  });
+
+  it("says a moved task without dates is not on the gantt, filters or not", async () => {
+    const host = fakeHost({
+      role: "owner",
+      tasks: [task("a", "2026-12-14", "2026-12-15"), task("u", null, null)],
+    });
+    await host.server.call("owner", "POST", `${P}/history`, {
+      reason: "move",
+      tasks: [],
+      moved: [
+        {
+          id: "u",
+          title: "u",
+          from: { frameId: null, row: 0 },
+          to: { frameId: null, row: 1 },
+        },
+      ],
+    });
+    await openGantt("a");
+    const dialog = await openHistory();
+    expect(
+      await within(dialog).findByText("no dates, so not on the gantt"),
+    ).toBeTruthy();
+    expect(within(dialog).queryByText("hidden by the filters")).toBeNull();
+    expect(
+      within(dialog).queryByRole("button", { name: "Put back where it was" }),
+    ).toBeNull();
+  });
+
   it("shows archiving, and puts back a task that is still archived", async () => {
     const host = fakeHost({
       role: "owner",
@@ -610,6 +670,116 @@ describe("looking at a past version", () => {
     );
   });
 
+  // Opens version v1 and restores all of it, whatever the count it names.
+  async function restoreV1() {
+    await openGantt("a");
+    const dialog = await openHistory();
+    fireEvent.click(await within(dialog).findByRole("button", { name: /v1/ }));
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Restore this version" }),
+    );
+    fireEvent.click(
+      screen.getByRole("button", { name: /^Replace the current plan/ }),
+    );
+    await waitFor(() => expect(document.querySelector(".ksg-past")).toBeNull());
+  }
+
+  it("restores and keeps first the dates of tasks the filters hide", async () => {
+    const host = fakeHost({
+      role: "owner",
+      tasks: [
+        task("a", "2026-12-14", "2026-12-18"),
+        task("h", "2026-12-16", "2026-12-22"),
+      ],
+      hidden: ["h"],
+    });
+    await host.server.call("owner", "POST", `${P}/versions`, {
+      name: "v1",
+      tasks: {
+        a: { title: "a", start: "2026-12-14", end: "2026-12-18" },
+        h: { title: "h", start: "2026-12-14", end: "2026-12-18" },
+      },
+      parents: {},
+    });
+    await restoreV1();
+    expect(host.updateTask).toHaveBeenCalledWith("h", {
+      startDate: iso("2026-12-14"),
+      dueDate: iso("2026-12-18"),
+    });
+    const list = (await host.server.call("viewer", "GET", `${P}/versions`))
+      .body as { id: string; name: string | null }[];
+    const kept = list.find((v) => v.name === "Before restoring v1");
+    const version = (
+      await host.server.call("viewer", "GET", `${P}/versions/${kept?.id}`)
+    ).body;
+    expect(version.tasks).toMatchObject({
+      h: { title: "h", start: "2026-12-16", end: "2026-12-22" },
+    });
+  });
+
+  it("puts a sub-task back under a parent the filters hide, and nowhere else", async () => {
+    const host = fakeHost({
+      role: "owner",
+      tasks: [
+        task("a", "2026-12-14", "2026-12-18"),
+        task("p1", "2026-12-14", "2026-12-25"),
+        task("p2", "2026-12-14", "2026-12-25"),
+        task("kid", "2026-12-15", "2026-12-16"),
+      ],
+      relations: [subtask("p1", "kid")],
+      hidden: ["p2"],
+    });
+    await host.server.call("owner", "POST", `${P}/versions`, {
+      name: "v1",
+      tasks: {
+        a: { title: "a", start: "2026-12-14", end: "2026-12-18" },
+        p1: { title: "p1", start: "2026-12-14", end: "2026-12-25" },
+        p2: { title: "p2", start: "2026-12-14", end: "2026-12-25" },
+        kid: { title: "kid", start: "2026-12-15", end: "2026-12-16" },
+      },
+      parents: { kid: "p2" },
+    });
+    await restoreV1();
+    expect(host.relations.filter((r) => r.targetTaskId === "kid")).toEqual([
+      subtask("p2", "kid"),
+    ]);
+  });
+
+  it("counts the tasks the filters hide among those a restore changes", async () => {
+    const host = fakeHost({
+      role: "owner",
+      tasks: [
+        task("a", "2026-12-14", "2026-12-18"),
+        task("p", "2026-12-14", "2026-12-25"),
+        task("h1", "2026-12-16", "2026-12-22"),
+        task("h2", "2026-12-15", "2026-12-16"),
+      ],
+      hidden: ["h1", "h2"],
+    });
+    // h1 had other dates, and h2 was a sub-task of p.
+    await host.server.call("owner", "POST", `${P}/versions`, {
+      name: "v1",
+      tasks: {
+        a: { title: "a", start: "2026-12-14", end: "2026-12-18" },
+        p: { title: "p", start: "2026-12-14", end: "2026-12-25" },
+        h1: { title: "h1", start: "2026-12-14", end: "2026-12-18" },
+        h2: { title: "h2", start: "2026-12-15", end: "2026-12-16" },
+      },
+      parents: { h2: "p" },
+    });
+    await openGantt("a");
+    const dialog = await openHistory();
+    fireEvent.click(await within(dialog).findByRole("button", { name: /v1/ }));
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Restore this version" }),
+    );
+    expect(
+      screen.getByRole("button", {
+        name: "Replace the current plan (2 task(s) change)",
+      }),
+    ).toBeTruthy();
+  });
+
   it("stays on the version when its plan cannot be restored", async () => {
     const host = await pastVersion("owner");
     host.fail(`POST ${P}/plan/restore`);
@@ -664,6 +834,42 @@ describe("looking at a past version", () => {
     );
     fireEvent.change(picker, { target: { value: "" } });
     expect(document.querySelector(".ksg-past")).toBeNull();
+  });
+});
+
+describe("versions while Kaneo's filters hide tasks", () => {
+  it("saves the hidden tasks in a version named from the toolbar", async () => {
+    const host = fakeHost({
+      tasks: [
+        task("a", "2026-12-14", "2026-12-18"),
+        task("h", "2026-12-16", "2026-12-17"),
+      ],
+      hidden: ["h"],
+    });
+    await openGantt("a");
+    await dailySaved(host);
+    fireEvent.click(screen.getByRole("button", { name: "Save version" }));
+    const pop = screen.getByRole("dialog", { name: "Save version" });
+    fireEvent.change(within(pop).getByLabelText("Version name"), {
+      target: { value: "Snap" },
+    });
+    fireEvent.click(within(pop).getByRole("button", { name: "Save" }));
+    const versions = async () =>
+      (await host.server.call("viewer", "GET", `${P}/versions`)).body as {
+        id: string;
+        name: string | null;
+      }[];
+    await waitFor(async () =>
+      expect((await versions()).map((v) => v.name)).toContain("Snap"),
+    );
+    const snap = (await versions()).find((v) => v.name === "Snap");
+    const version = (
+      await host.server.call("viewer", "GET", `${P}/versions/${snap?.id}`)
+    ).body;
+    expect(version.tasks).toEqual({
+      a: { title: "a", start: "2026-12-14", end: "2026-12-18" },
+      h: { title: "h", start: "2026-12-16", end: "2026-12-17" },
+    });
   });
 });
 

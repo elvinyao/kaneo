@@ -23,6 +23,7 @@ describe("HistoryEntry", () => {
           }}
           canRestore
           present={() => true}
+          notDrawn={() => null}
           titleOf={(_, saved) => saved}
           nameOf={() => ""}
           sprintName={() => ""}

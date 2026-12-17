@@ -64,6 +64,20 @@ export class Gantt {
     return tip.split("  ")[1] ?? "";
   }
 
+  // Types in the search of Kaneo's toolbar, which leaves the tasks that do
+  // not match out of the gantt; an empty text clears it.
+  async search(text: string): Promise<void> {
+    const field = this.page.getByRole("searchbox", {
+      name: "Search tasks",
+      exact: true,
+    });
+    if (!(await field.isVisible()))
+      await this.page
+        .getByRole("button", { name: "Search tasks", exact: true })
+        .click();
+    await field.fill(text);
+  }
+
   async scale(name: "Day" | "Week" | "Month" | "Quarter"): Promise<void> {
     await this.page
       .getByRole("group", { name: "Scale", exact: true })

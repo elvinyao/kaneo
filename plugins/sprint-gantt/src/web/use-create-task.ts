@@ -1,9 +1,16 @@
-import { useKaneoApi, useT, useToast } from "@kaneo/plugin-sdk/web";
+import {
+  useKaneoApi,
+  useProjectView,
+  useT,
+  useToast,
+} from "@kaneo/plugin-sdk/web";
 import { useQueryClient } from "@tanstack/react-query";
 import { isoFromDay, ymdFromDay } from "../shared/day.js";
 import type { Plan } from "../shared/plan.js";
+import { mergeArrangement } from "./merge-arrangement.js";
 import type { Arrangement } from "./model.js";
 import type { NewWhere } from "./place-new.js";
+import { putLast } from "./put-last.js";
 import { useHistoryApi } from "./use-history-api.js";
 import { kindsKey, planKey, relationsKey } from "./use-gantt-data.js";
 import { usePlanApi } from "./use-plan-api.js";
@@ -15,6 +22,7 @@ type Input = {
   start: number;
   end: number;
   where: NewWhere;
+  // The lane of a new sub-task; a top-level task goes on the last row.
   slot: number;
   status: string;
   assigneeId: string | null;
@@ -28,6 +36,8 @@ type Input = {
 // Creates a task from the toolbar form and puts it in its row.
 export function useCreateTask(projectId: string) {
   const kaneo = useKaneoApi();
+  // Every task in Kaneo, including those its filters hide.
+  const view = useProjectView();
   const queryClient = useQueryClient();
   const planApi = usePlanApi(projectId);
   const history = useHistoryApi(projectId);
@@ -60,22 +70,32 @@ export function useCreateTask(projectId: string) {
           relationType: "subtask",
         });
       }
-      const plan = queryClient.getQueryData<Plan>(planKey(projectId));
-      if (plan) {
-        const { membership } = plan;
-        const rows = { ...plan.rows, ...input.shown.rows };
-        const lanes = { ...plan.lanes, ...input.shown.lanes };
-        await planApi.setArrangement(
-          where.kind === "kid"
-            ? { membership, rows, lanes: { ...lanes, [task.id]: input.slot } }
-            : {
-                membership: where.sprintId
-                  ? { ...membership, [task.id]: where.sprintId }
-                  : membership,
-                rows: { ...rows, [task.id]: input.slot },
-                lanes,
-              },
-        );
+      if (queryClient.getQueryData<Plan>(planKey(projectId))) {
+        const { shown } = input;
+        const known = new Set([...view.allTasks.map((x) => x.id), task.id]);
+        if (where.kind === "kid") {
+          const lanes = { ...shown.lanes, [task.id]: input.slot };
+          await planApi.setArrangement((saved) =>
+            mergeArrangement(saved, shown, { ...shown, lanes }, known),
+          );
+        } else {
+          const { sprintId } = where;
+          const after = sprintId
+            ? {
+                ...shown,
+                membership: { ...shown.membership, [task.id]: sprintId },
+              }
+            : shown;
+          // The last row of its group once the tasks the gantt does not
+          // draw are back in it.
+          await planApi.setArrangement((saved) =>
+            putLast(
+              mergeArrangement(saved, shown, after, known),
+              task.id,
+              sprintId,
+            ),
+          );
+        }
       }
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: relationsKey(projectId) }),

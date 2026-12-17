@@ -7,7 +7,7 @@ import type {
   VersionMeta,
 } from "../shared/history.js";
 import type { RestoreTarget } from "./history-changes.js";
-import { HistoryEntry } from "./history-entry.js";
+import { HistoryEntry, type NotDrawn } from "./history-entry.js";
 import { groupEntries } from "./history-group.js";
 import { day, time } from "./history-format.js";
 import { useHistoryDay, useHistoryDays } from "./use-history-api.js";
@@ -18,6 +18,7 @@ type Props = {
   versions: readonly VersionMeta[];
   canEdit: boolean;
   present: (taskId: string) => boolean;
+  notDrawn: (taskId: string) => NotDrawn | null;
   titleOf: (taskId: string, saved: string) => string;
   sprintName: (sprintId: string) => string;
   nameOf: (userId: string | null) => string;
@@ -111,6 +112,7 @@ export function HistoryDialog(props: Props) {
                   entry={entry}
                   canRestore={props.canEdit}
                   present={props.present}
+                  notDrawn={props.notDrawn}
                   titleOf={props.titleOf}
                   nameOf={props.nameOf}
                   sprintName={props.sprintName}

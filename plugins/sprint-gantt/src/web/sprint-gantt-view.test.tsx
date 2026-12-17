@@ -433,6 +433,24 @@ describe("who may change what", () => {
     });
   });
 
+  it("keeps the tasks the filters hide in the daily snapshot", async () => {
+    const host = fakeHost({
+      tasks: [
+        task("a", "2026-12-14", "2026-12-18"),
+        task("h", "2026-12-16", "2026-12-17"),
+      ],
+      hidden: ["h"],
+    });
+    await openGantt("a");
+    const daily = () =>
+      host.server.call("member", "GET", `${P}/versions/daily-2026-12-15`);
+    await waitFor(async () => expect((await daily()).status).toBe(200));
+    expect((await daily()).body.tasks).toEqual({
+      a: { title: "a", start: "2026-12-14", end: "2026-12-18" },
+      h: { title: "h", start: "2026-12-16", end: "2026-12-17" },
+    });
+  });
+
   it("shows the gantt even when the daily snapshot cannot be saved", async () => {
     const host = fakeHost({ tasks: [task("a", "2026-12-14", "2026-12-18")] });
     host.fail(`PUT ${P}/versions/daily`);

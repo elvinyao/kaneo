@@ -5,7 +5,7 @@ import {
   useToast,
 } from "@kaneo/plugin-sdk/web";
 import { useQueryClient } from "@tanstack/react-query";
-import type { Plan, StatusGroup } from "../shared/plan.js";
+import { emptyPlan, type Plan, type StatusGroup } from "../shared/plan.js";
 import type { Arrangement } from "./model.js";
 import { planKey } from "./use-gantt-data.js";
 
@@ -19,12 +19,13 @@ export function usePlanApi(projectId: string) {
   const toast = useToast();
   const t = useT();
   const base = `/projects/${projectId}`;
-  const rev = () =>
-    queryClient.getQueryData<Plan>(planKey(projectId))?.rev ?? 0;
 
-  const send = async (request: (rev: number) => Promise<Plan>) => {
+  // The request gets the revision and the plan it belongs to, read together.
+  const send = async (request: (rev: number, saved: Plan) => Promise<Plan>) => {
     try {
-      const plan = await request(rev());
+      const saved =
+        queryClient.getQueryData<Plan>(planKey(projectId)) ?? emptyPlan();
+      const plan = await request(saved.rev, saved);
       queryClient.setQueryData(planKey(projectId), plan);
       return true;
     } catch (error) {
@@ -45,10 +46,18 @@ export function usePlanApi(projectId: string) {
       send((rev) => api.put<Plan>(`${base}/sprints/${id}`, { ...s, rev })),
     removeSprint: (id: string) =>
       send((rev) => api.delete<Plan>(`${base}/sprints/${id}?rev=${rev}`)),
-    setArrangement: (arrangement: Arrangement) =>
-      send((rev) =>
-        api.put<Plan>(`${base}/arrangement`, { ...arrangement, rev }),
-      ),
+    // Worked out from the saved arrangement, so that tasks the gantt does not
+    // draw keep their places (see mergeArrangement).
+    setArrangement: (merge: (saved: Arrangement) => Arrangement) =>
+      send((rev, saved) => {
+        const { membership, rows, lanes } = merge(saved);
+        return api.put<Plan>(`${base}/arrangement`, {
+          membership,
+          rows,
+          lanes,
+          rev,
+        });
+      }),
     setStatusGroups: (groups: Record<string, StatusGroup>) =>
       send((rev) => api.put<Plan>(`${base}/status-groups`, { groups, rev })),
     setWorkColors: (colors: Record<string, string>) =>

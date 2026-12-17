@@ -96,6 +96,9 @@ type Options = {
   workOptions?: string[];
   columns?: PluginProjectColumn[];
   members?: { id: string; name: string }[];
+  // Tasks Kaneo's toolbar filters hide: left out of `tasks`, still in
+  // `allTasks`.
+  hidden?: string[];
 };
 
 export type Host = {
@@ -109,6 +112,9 @@ export type Host = {
   works: Map<string, string>;
   projectView: { isLoading: boolean; error: Error | null };
   tasks(): PluginTask[];
+  // Sets the tasks the filters hide, as when someone changes the filters
+  // with the gantt open; an empty list clears them.
+  hide(ids: string[]): void;
   fail(key: string): void;
   heal(key: string): void;
 };
@@ -126,12 +132,17 @@ export function fakeHost(options: Options = {}): Host {
     if (failing.has(key)) throw new HttpError(500);
   };
 
-  let tasks = options.tasks ?? [];
+  // Kaneo's tasks and what its filters hide, one snapshot for the view.
+  let store = {
+    tasks: options.tasks ?? [],
+    hidden: new Set(options.hidden ?? []),
+  };
   const listeners = new Set<() => void>();
-  const setTasks = (next: PluginTask[]) => {
-    tasks = next;
+  const setStore = (next: Partial<typeof store>) => {
+    store = { ...store, ...next };
     for (const listener of listeners) listener();
   };
+  const setTasks = (next: PluginTask[]) => setStore({ tasks: next });
   const subscribe = (listener: () => void) => {
     listeners.add(listener);
     return () => listeners.delete(listener);
@@ -201,7 +212,7 @@ export function fakeHost(options: Options = {}): Host {
         for (const f of fields ?? [])
           (f.fieldId === "work" ? works : kinds).set(id, f.value);
         setTasks([
-          ...tasks,
+          ...store.tasks,
           {
             ...task(id, null, null),
             title: String(input.title),
@@ -215,10 +226,10 @@ export function fakeHost(options: Options = {}): Host {
       }
       if (method === "PUT" && path.startsWith("/task/status/")) {
         const id = path.slice("/task/status/".length);
-        const found = tasks.find((t) => t.id === id);
+        const found = store.tasks.find((t) => t.id === id);
         if (!found) throw new HttpError(404);
         const status = String(input.status);
-        setTasks(tasks.map((t) => (t.id === id ? { ...t, status } : t)));
+        setTasks(store.tasks.map((t) => (t.id === id ? { ...t, status } : t)));
         return reply({ ...found, status });
       }
       if (route === "POST /task-relation") {
@@ -258,7 +269,7 @@ export function fakeHost(options: Options = {}): Host {
   const openTask = vi.fn();
   const updateTask = vi.fn(async (id: string, changes: TaskChanges) => {
     failed(`update:${id}`);
-    setTasks(tasks.map((x) => (x.id === id ? { ...x, ...changes } : x)));
+    setTasks(store.tasks.map((x) => (x.id === id ? { ...x, ...changes } : x)));
   });
   const projectView = { isLoading: false, error: null as Error | null };
 
@@ -267,13 +278,17 @@ export function fakeHost(options: Options = {}): Host {
     usePluginApi: () => pluginApi,
     useKaneoApi: () => kaneoApi,
     useProjectView: () => {
-      const all = useSyncExternalStore(subscribe, () => tasks);
+      const now = useSyncExternalStore(subscribe, () => store);
       // Kaneo lists archived tasks apart from the board, out of plugin views.
-      const board = useMemo(
-        () => all.filter((t) => t.status !== "archived"),
-        [all],
-      );
-      return { tasks: board, allTasks: board, ...projectView };
+      // Its filters only narrow `tasks`, like the real host.
+      const view = useMemo(() => {
+        const board = now.tasks.filter((t) => t.status !== "archived");
+        return {
+          tasks: board.filter((t) => !now.hidden.has(t.id)),
+          allTasks: board,
+        };
+      }, [now]);
+      return { ...view, ...projectView };
     },
     useProject: () => ({
       data: options.projectLoading
@@ -309,7 +324,8 @@ export function fakeHost(options: Options = {}): Host {
     kinds,
     works,
     projectView,
-    tasks: () => tasks,
+    tasks: () => store.tasks,
+    hide: (ids: string[]) => setStore({ hidden: new Set(ids) }),
     fail: (key: string) => void failing.add(key),
     heal: (key: string) => void failing.delete(key),
   };

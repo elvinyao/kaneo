@@ -7,6 +7,7 @@ import {
   PROJECT,
   queryWrapper,
   subtask,
+  task,
 } from "./test-host.js";
 import { useParentWriter } from "./use-parent-writer.js";
 
@@ -82,6 +83,78 @@ describe("useParentWriter", () => {
     expect(host.relations).toEqual([subtask("p2", "k1")]);
     expect(host.kinds.get("k1")).toBe("一時タスク");
     expect(host.kinds.get("k2")).toBe("テーマ");
+  });
+
+  it("drops the parent a task has in Kaneo even when the move says it had none", async () => {
+    // The gantt drew k on its own, its parent filtered out.
+    const host = fakeHost({ relations: [subtask("p", "k")] });
+    const ok = await mount().result.current(
+      [{ id: "k", title: "K", from: null, to: { id: "p2", title: "P2" } }],
+      { relations: [...host.relations], kindFieldId: null, kinds: new Map() },
+    );
+    expect(ok).toBe(true);
+    expect(host.relations.filter((r) => r.targetTaskId === "k")).toEqual([
+      subtask("p2", "k"),
+    ]);
+    expect((await log(host))[0].parents[0].from.id).toBe("p");
+  });
+
+  it("leaves only the new parent of a task that had two, and logs the parents by name", async () => {
+    const host = fakeHost({
+      tasks: [task("p", null, null, { title: "Hidden parent" })],
+      relations: [subtask("p1", "k1"), subtask("p3", "k1"), subtask("p", "k2")],
+    });
+    const ok = await mount().result.current(
+      [
+        {
+          id: "k1",
+          title: "K1",
+          from: { id: "p1", title: "P1" },
+          to: { id: "p2", title: "P2" },
+        },
+        { id: "k2", title: "K2", from: null, to: { id: "p2", title: "P2" } },
+      ],
+      { relations: [...host.relations], kindFieldId: null, kinds: new Map() },
+    );
+    expect(ok).toBe(true);
+    expect(host.relations).toEqual([subtask("p2", "k1"), subtask("p2", "k2")]);
+    expect((await log(host))[0].parents).toEqual([
+      {
+        id: "k1",
+        title: "K1",
+        from: { id: "p1", title: "P1" },
+        to: { id: "p2", title: "P2" },
+      },
+      {
+        id: "k2",
+        title: "K2",
+        from: { id: "p", title: "Hidden parent" },
+        to: { id: "p2", title: "P2" },
+      },
+    ]);
+  });
+
+  it("logs the parent it dropped when the delete of a second parent fails", async () => {
+    const host = fakeHost({
+      relations: [subtask("p1", "k1"), subtask("p3", "k1")],
+    });
+    host.fail("DELETE /task-relation/rel:p3:k1");
+    const ok = await mount().result.current(
+      [
+        {
+          id: "k1",
+          title: "K1",
+          from: { id: "p1", title: "P1" },
+          to: { id: "p2", title: "P2" },
+        },
+      ],
+      { relations: [...host.relations], kindFieldId: null, kinds: new Map() },
+    );
+    expect(ok).toBe(false);
+    expect(host.relations).toEqual([subtask("p3", "k1")]);
+    expect((await log(host))[0].parents).toEqual([
+      { id: "k1", title: "K1", from: { id: "p1", title: "P1" }, to: null },
+    ]);
   });
 
   it("reports failure when deleting or creating a link fails, logging only real moves", async () => {

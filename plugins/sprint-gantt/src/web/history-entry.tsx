@@ -11,11 +11,16 @@ import type { RestoreTarget } from "./history-changes.js";
 import { spanText, time } from "./history-format.js";
 import { planSummary } from "./plan-summary.js";
 
+// Kaneo's filters hide the task, or it has no dates to draw.
+export type NotDrawn = "filtered" | "undated";
+
 type Props = {
   entry: ChangeEntry;
   canRestore: boolean;
   // Whether a task is on the gantt now; archived or deleted ones are not.
   present: (taskId: string) => boolean;
+  // Why a present task is not drawn now, or null when it is.
+  notDrawn: (taskId: string) => NotDrawn | null;
   titleOf: (taskId: string, saved: string) => string;
   nameOf: (userId: string | null) => string;
   sprintName: (sprintId: string) => string;
@@ -73,13 +78,17 @@ export function HistoryEntry({ entry, ...props }: Props) {
       <RotateCcw size={13} />
     </button>
   );
+  const note = (key: string) => (
+    <span className="ksg-muted ksg-gone">{t(key)}</span>
+  );
   // A task that is no longer on the gantt cannot be put back from here.
   const action = (id: string, button: ReactNode) =>
-    !props.present(id) ? (
-      <span className="ksg-muted ksg-gone">{t("history.gone")}</span>
-    ) : (
-      props.canRestore && button
-    );
+    !props.present(id) ? note("history.gone") : props.canRestore && button;
+  // Only a task drawn now can be moved back to its place.
+  const moveAction = (id: string, button: ReactNode) => {
+    const why = props.present(id) ? props.notDrawn(id) : null;
+    return why ? note(`history.${why}`) : action(id, button);
+  };
 
   return (
     <li className="ksg-entry">
@@ -142,7 +151,7 @@ export function HistoryEntry({ entry, ...props }: Props) {
           <span className="ksg-muted">
             {placeText(change.from)} → {placeText(change.to)}
           </span>
-          {action(
+          {moveAction(
             change.id,
             restoreButton(t("history.restoreMove"), () =>
               props.onRestoreMove(change),

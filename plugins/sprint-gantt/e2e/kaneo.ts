@@ -142,6 +142,16 @@ export class Kaneo {
     return id;
   }
 
+  // Saves these rows as the plan's, keeping each task's Sprint and lanes.
+  async arrange(project: Project, rows: Record<string, number>): Promise<void> {
+    const plan = await this.plan(project);
+    await this.call(
+      "PUT",
+      `plugins/sprint-gantt/projects/${project.id}/arrangement`,
+      { rev: plan.rev, membership: plan.membership, rows, lanes: plan.lanes },
+    );
+  }
+
   dispose(): Promise<void> {
     return this.api.dispose();
   }

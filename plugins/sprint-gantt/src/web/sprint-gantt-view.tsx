@@ -24,6 +24,7 @@ import {
   type Target,
 } from "./edit.js";
 import { HistoryDialog } from "./history-dialog.js";
+import type { NotDrawn } from "./history-entry.js";
 import {
   describeChanges,
   describeParents,
@@ -37,6 +38,7 @@ import { JP_HOLIDAYS } from "./jp-holidays.js";
 import { keepKids } from "./keep-kids.js";
 import { layoutRows } from "./layout.js";
 import { LEFT_WIDTH, LeftColumn } from "./left-column.js";
+import { mergeArrangement } from "./merge-arrangement.js";
 import {
   allBars,
   allItems,
@@ -156,6 +158,26 @@ export function SprintGanttView({ workspaceId, projectId }: ProjectViewProps) {
         : null,
     [data.tasks, data.relations, data.plan, statusOf, workOf],
   );
+  // Kaneo's filters change only what is drawn: snapshots, versions and
+  // restores take every task.
+  const whole = useMemo(
+    () =>
+      data.plan
+        ? buildModel({
+            tasks: data.allTasks,
+            relations: data.relations,
+            plan: data.plan,
+            statusOf,
+            workOf,
+          })
+        : null,
+    [data.allTasks, data.relations, data.plan, statusOf, workOf],
+  );
+  // Every task Kaneo has, drawn or not; a saved place of any other goes.
+  const known = useMemo(
+    () => new Set(data.allTasks.map((x) => x.id)),
+    [data.allTasks],
+  );
   const pastModel = useMemo(
     () =>
       past.data
@@ -211,9 +233,14 @@ export function SprintGanttView({ workspaceId, projectId }: ProjectViewProps) {
         );
       }
     }
+    const was = arrangementOf(before);
     const arrangement = arrangementOf(after);
-    if (!same(arrangementOf(before), arrangement))
-      writes.push(planApi.setArrangement(arrangement));
+    if (!same(was, arrangement))
+      writes.push(
+        planApi.setArrangement((saved) =>
+          mergeArrangement(saved, was, arrangement, known),
+        ),
+      );
     edit.settle((await Promise.all(writes)).every(Boolean));
   };
   const edit = useTimelineEdit({
@@ -267,21 +294,32 @@ export function SprintGanttView({ workspaceId, projectId }: ProjectViewProps) {
   // One snapshot a day, sent by whichever editor opens the gantt first.
   const snapshotSent = useRef(false);
   useEffect(() => {
-    if (!live || !data.canEdit || data.isLoading || snapshotSent.current)
+    if (!whole || !data.canEdit || data.isLoading || snapshotSent.current)
       return;
     snapshotSent.current = true;
     void historyApi
-      .saveDaily(snapshotOf(live), Object.fromEntries(parentsOf(live)))
+      .saveDaily(snapshotOf(whole), Object.fromEntries(parentsOf(whole)))
       .catch(() => undefined);
-  }, [live, data.canEdit, data.isLoading, historyApi]);
+  }, [whole, data.canEdit, data.isLoading, historyApi]);
 
   // Today's dates of every dated task, to compare versions against.
-  const current = useMemo(() => (live ? snapshotOf(live) : {}), [live]);
-  const liveItems = useMemo(() => (live ? allItems(live) : []), [live]);
-  const liveParents = useMemo(
-    () => (live ? parentsOf(live) : new Map<string, string>()),
+  const current = useMemo(() => (whole ? snapshotOf(whole) : {}), [whole]);
+  const wholeItems = useMemo(() => (whole ? allItems(whole) : []), [whole]);
+  const wholeParents = useMemo(
+    () => (whole ? parentsOf(whole) : new Map<string, string>()),
+    [whole],
+  );
+  // Tasks on the gantt now; a move of any other cannot be put back here.
+  const drawnIds = useMemo(
+    () => new Set(live ? allBars(live).map((b) => b.id) : []),
     [live],
   );
+  // Why a task Kaneo has is not drawn: its filters, or no dates to draw.
+  const notDrawn = (id: string): NotDrawn | null => {
+    if (drawnIds.has(id)) return null;
+    const task = data.allTasks.find((x) => x.id === id);
+    return task?.startDate || task?.dueDate ? "filtered" : "undated";
+  };
 
   // Tasks of the version shown whose dates differ from today's. Tasks deleted
   // since then cannot be put back.
@@ -326,14 +364,14 @@ export function SprintGanttView({ workspaceId, projectId }: ProjectViewProps) {
   // Puts a task back under the parent it had before a logged move, keeping two
   // task levels and no cycle (a task with sub-tasks stays on top).
   const restoreParent = (change: ParentChange) => {
-    const now = liveParents.get(change.id);
+    const now = wholeParents.get(change.id);
     const to = change.from;
     if (now === to?.id) return;
     if (
       to &&
       (to.id === change.id ||
-        !liveItems.some((i) => i.id === to.id) ||
-        [...liveParents.values()].includes(change.id))
+        !wholeItems.some((i) => i.id === to.id) ||
+        [...wholeParents.values()].includes(change.id))
     )
       return;
     void moveParents([
@@ -356,14 +394,14 @@ export function SprintGanttView({ workspaceId, projectId }: ProjectViewProps) {
     return writeTasks("restore", changes);
   };
   // Saves today's plan as a version first, so the restore can be undone.
-  const restoreAll = (version: Version, currentLive: Model) => async () => {
+  const restoreAll = (version: Version, currentWhole: Model) => async () => {
     try {
       await historyApi.saveNamed(
         t("history.beforeRestore", {
           name: version.name ?? version.id.replace("daily-", ""),
         }),
-        snapshotOf(currentLive),
-        Object.fromEntries(parentsOf(currentLive)),
+        snapshotOf(currentWhole),
+        Object.fromEntries(parentsOf(currentWhole)),
       );
     } catch {
       toast.error(t("error.save"));
@@ -376,7 +414,7 @@ export function SprintGanttView({ workspaceId, projectId }: ProjectViewProps) {
         to: datesOf(s),
       })),
     );
-    const parentMoves = versionParentChanges(version, currentLive);
+    const parentMoves = versionParentChanges(version, currentWhole);
     if (parentMoves.length) await moveParents(parentMoves);
     if (await planApi.restorePlan(version.id)) setPastId(null);
   };
@@ -424,12 +462,12 @@ export function SprintGanttView({ workspaceId, projectId }: ProjectViewProps) {
     live?.frames.find((f) => f.start <= now && now <= f.end) ??
     live?.frames[0] ??
     null;
-  const saveVersion = live
+  const saveVersion = whole
     ? (name: string) =>
         historyApi.saveNamed(
           name,
-          snapshotOf(live),
-          Object.fromEntries(parentsOf(live)),
+          snapshotOf(whole),
+          Object.fromEntries(parentsOf(whole)),
         )
     : null;
   const selected =
@@ -456,7 +494,10 @@ export function SprintGanttView({ workspaceId, projectId }: ProjectViewProps) {
     const change = { id, title, status };
     const kept = keepKids(live as Model, id);
     const ok =
-      (!kept || (await planApi.setArrangement(kept))) &&
+      (!kept ||
+        (await planApi.setArrangement((saved) =>
+          mergeArrangement(saved, arrangementOf(live as Model), kept, known),
+        ))) &&
       (await archiver.archive(change));
     setConfirmArchive(null);
     if (!ok) return;
@@ -509,14 +550,14 @@ export function SprintGanttView({ workspaceId, projectId }: ProjectViewProps) {
                 name:
                   past.data?.name ?? past.data?.id.replace("daily-", "") ?? "…",
                 onRestoreAll:
-                  data.canAdmin && past.data && live
-                    ? restoreAll(past.data, live)
+                  data.canAdmin && past.data && whole
+                    ? restoreAll(past.data, whole)
                     : null,
                 changes:
-                  past.data && live
+                  past.data && whole
                     ? new Set([
                         ...changed.keys(),
-                        ...versionParentChanges(past.data, live).map(
+                        ...versionParentChanges(past.data, whole).map(
                           (c) => c.id,
                         ),
                       ]).size
@@ -691,6 +732,7 @@ export function SprintGanttView({ workspaceId, projectId }: ProjectViewProps) {
           versions={versionList}
           canEdit={data.canAdmin}
           present={present}
+          notDrawn={notDrawn}
           titleOf={titleOf}
           sprintName={(id) => sprintOf(id)?.name ?? "—"}
           nameOf={nameOf}

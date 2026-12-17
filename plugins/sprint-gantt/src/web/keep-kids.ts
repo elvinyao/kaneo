@@ -3,7 +3,8 @@ import { type Arrangement, arrangementOf, type Model } from "./model.js";
 // What to save before archiving a task with sub-tasks. Kaneo keeps them as
 // its sub-tasks, so the gantt shows them as top-level tasks while it is gone:
 // they take the rows right under it, in its Sprint, and later rows move down.
-// It keeps its own row for when it is put back. Null when it has none.
+// It keeps its own row for when it is put back, until the next arrangement
+// save, which drops tasks Kaneo no longer lists. Null when it has none.
 export function keepKids(model: Model, parentId: string): Arrangement | null {
   const groups = [
     ...model.frames.map((f) => ({ frameId: f.id as string | null, ...f })),

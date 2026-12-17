@@ -11,7 +11,7 @@ describe("usePlanApi", () => {
     const { client, wrapper } = queryWrapper();
     const { result } = renderHook(() => usePlanApi(PROJECT), { wrapper });
     const arrangement = { membership: {}, rows: { a: 1, b: 0 }, lanes: {} };
-    expect(await result.current.setArrangement(arrangement)).toBe(true);
+    expect(await result.current.setArrangement(() => arrangement)).toBe(true);
     await waitFor(() =>
       expect(client.getQueryData(planKey(PROJECT))).toMatchObject({
         rev: 1,
