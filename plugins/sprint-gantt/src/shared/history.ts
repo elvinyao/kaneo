@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { isoDay, type Plan } from "./plan.js";
+import type { PlanDiff } from "./plan-diff.js";
 
 const span = z.object({ start: isoDay, end: isoDay });
 
@@ -117,7 +118,7 @@ export type ChangeEntry = {
   parents?: ParentChange[];
   archived?: ArchiveChange[];
   moved?: MoveChange[];
-  plan?: { before: Plan; after: Plan };
+  planDiff?: PlanDiff;
 };
 
 export type VersionMeta = {

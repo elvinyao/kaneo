@@ -1,4 +1,4 @@
-import { today, ymdFromDay } from "../shared/day.js";
+import type { StorageEntry } from "@kaneo/plugin-sdk/server";
 import type {
   ChangeEntry,
   TaskState,
@@ -8,11 +8,18 @@ import type {
 import { normalizePlan, type Plan } from "../shared/plan.js";
 import type { Kaneo } from "./context.js";
 import { withLock } from "./lock.js";
+import {
+  hourPrefixes,
+  logPrefix,
+  minutePrefixes,
+  sixtyPrefixes,
+  tokyoDay,
+} from "./log-keys.js";
+import { fromStored, type StoredEntry } from "./stored-entry.js";
 
 // Storage lists at most 1000 keys, sorted, with no cursor. Change entries are
 // therefore keyed by Tokyo day, with a small index of the days that have any.
-const logPrefix = (projectId: string, day: string) =>
-  `log:${projectId}:${day}:`;
+const LIST_MAX = 1000;
 const daysKey = (projectId: string) => `logdays:${projectId}`;
 const versionsKey = (projectId: string) => `versions:${projectId}`;
 const versionKey = (projectId: string, id: string) =>
@@ -24,10 +31,16 @@ const SAME_CHANGE_MS = 2 * 60 * 1000;
 
 type NewEntry = Pick<
   ChangeEntry,
-  "reason" | "tasks" | "parents" | "archived" | "moved" | "plan"
+  "reason" | "tasks" | "parents" | "archived" | "moved" | "planDiff"
 >;
 
-export const tokyoDay = (now = Date.now()) => ymdFromDay(today(now));
+// How a full listing is read again in finer prefixes, one level at a time.
+type Split = (prefix: string) => string[];
+
+// Code-unit order, the order the keys were written in; the database may
+// collate them differently.
+const byKey = (a: { key: string }, b: { key: string }) =>
+  Number(a.key > b.key) - Number(a.key < b.key);
 
 const sameDueChange = (a: ChangeEntry, b: NewEntry, now: number) =>
   now - Date.parse(a.at) < SAME_CHANGE_MS &&
@@ -44,24 +57,47 @@ export function historyStore(
   const lock = (key: string, run: () => Promise<void>) =>
     withLock(`${workspaceId}:${key}`, run);
 
+  // Lists everything under `prefix`. A listing that comes back full is read
+  // again by the finer prefixes of the next split; a full one at the last
+  // level is kept as it is.
+  async function listAll(
+    prefix: string,
+    splits: Split[],
+  ): Promise<StorageEntry<StoredEntry>[]> {
+    const found = await storage.list<StoredEntry>({ prefix, limit: LIST_MAX });
+    if (found.length < LIST_MAX) return found;
+    const [split, ...finer] = splits;
+    if (!split) {
+      kaneo.log.warn(
+        `sprint-gantt history: ${prefix} has at least ${LIST_MAX} entries; only the first ${LIST_MAX} are read, which may be all of them`,
+      );
+      return found;
+    }
+    const all: StorageEntry<StoredEntry>[] = [];
+    for (const part of split(prefix)) all.push(...(await listAll(part, finer)));
+    return all;
+  }
+
+  // A day splits into hours, minutes, then seconds.
   const entries = async (projectId: string, day: string) =>
     (
-      await storage.list<ChangeEntry>({
-        prefix: logPrefix(projectId, day),
-        limit: 1000,
-      })
-    ).map(({ value }) =>
-      // Entries saved before rows existed carry a row order instead.
-      value.plan
-        ? {
-            ...value,
-            plan: {
-              before: normalizePlan(value.plan.before),
-              after: normalizePlan(value.plan.after),
-            },
-          }
-        : value,
-    );
+      await listAll(logPrefix(projectId, day), [
+        (prefix) => hourPrefixes(prefix, day),
+        sixtyPrefixes,
+        sixtyPrefixes,
+      ])
+    )
+      .sort(byKey)
+      .map(({ value }) => fromStored(value));
+
+  // Entries of the minutes the dedupe window touches, across Tokyo midnight.
+  async function recent(projectId: string, now: number) {
+    const found: StorageEntry<StoredEntry>[] = [];
+    for (const prefix of minutePrefixes(projectId, now - SAME_CHANGE_MS, now)) {
+      found.push(...(await listAll(prefix, [sixtyPrefixes])));
+    }
+    return found;
+  }
 
   return {
     entries,
@@ -73,16 +109,18 @@ export function historyStore(
     async log(projectId: string, entry: NewEntry): Promise<ChangeEntry | null> {
       const now = Date.now();
       const day = tokyoDay(now);
-      const recent = await entries(projectId, day);
+      // Only entries with task dates (not plan entries) can match a due date.
+      const near = entry.tasks.length ? await recent(projectId, now) : [];
       if (entry.reason === "dueDate") {
-        const covered = recent.some(
-          (e) => e.reason !== "dueDate" && sameDueChange(e, entry, now),
+        const covered = near.some(
+          ({ value }) =>
+            value.reason !== "dueDate" && sameDueChange(value, entry, now),
         );
         if (covered) return null;
       } else {
-        for (const e of recent) {
-          if (e.reason === "dueDate" && sameDueChange(e, entry, now)) {
-            await storage.delete(`${logPrefix(projectId, day)}${e.id}`);
+        for (const { key, value } of near) {
+          if (value.reason === "dueDate" && sameDueChange(value, entry, now)) {
+            await storage.delete(key);
           }
         }
       }

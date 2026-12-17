@@ -1,8 +1,12 @@
 import { describe, expect, it } from "vite-plus/test";
-import { emptyPlan } from "../shared/plan.js";
-import { planSummary } from "./plan-summary.js";
+import { emptyPlan, type Plan } from "../shared/plan.js";
+import { diffPlans } from "../shared/plan-diff.js";
+import { planSummary as summaryOf } from "./plan-summary.js";
 
 const s1 = { id: "1", name: "S1", start: "2026-12-01", end: "2027-01-31" };
+// What a change from one plan to the other is logged and summed up as.
+const planSummary = (before: Plan, after: Plan) =>
+  summaryOf(diffPlans(before, after));
 
 describe("planSummary", () => {
   it("names added, changed and removed Sprints", () => {
@@ -22,6 +26,18 @@ describe("planSummary", () => {
     const member = { ...before, membership: { t: "1" } };
     expect(planSummary(member, emptyPlan())).toEqual([
       { key: "sprintRemoved", name: "S1" },
+    ]);
+  });
+
+  it("lists added and changed Sprints by date, then removed ones", () => {
+    const s2 = { ...s1, id: "2", name: "S2", start: "2027-02-01" };
+    const s3 = { ...s1, id: "3", name: "S3", start: "2026-11-01" };
+    const before = { ...emptyPlan(), sprints: [s1, s2] };
+    const after = { ...emptyPlan(), sprints: [{ ...s2, name: "T2" }, s3] };
+    expect(planSummary(before, after).map((l) => l.key)).toEqual([
+      "sprintAdded",
+      "sprintChanged",
+      "sprintRemoved",
     ]);
   });
 

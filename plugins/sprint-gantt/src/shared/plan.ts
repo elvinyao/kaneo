@@ -80,7 +80,7 @@ export const emptyPlan = (): Plan => ({
   workColors: {},
 });
 
-type StoredPlan = Partial<Plan> & { order?: string[] };
+export type StoredPlan = Partial<Plan> & { order?: string[] };
 
 // Plans saved by earlier versions have no rev, no status groups, and a row
 // order instead of rows: each task kept its own row, in that order.

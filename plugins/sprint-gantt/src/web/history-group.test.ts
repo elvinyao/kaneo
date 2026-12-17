@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
 import type { ChangeEntry } from "../shared/history.js";
-import { emptyPlan } from "../shared/plan.js";
 import { groupEntries } from "./history-group.js";
 
 const at = (seconds: number) =>
@@ -27,7 +26,7 @@ const task = (from: string, to: string) => ({
 
 describe("groupEntries", () => {
   it("merges one person's edits within a minute into one, first from and last to", () => {
-    const plan = (rev: number) => ({ ...emptyPlan(), rev });
+    const row = (from: number, to: number) => ({ rows: { a: { from, to } } });
     const merged = groupEntries([
       entry("2", 30, {
         tasks: [task("2026-12-16", "2026-12-17")],
@@ -42,11 +41,11 @@ describe("groupEntries", () => {
             to: { frameId: "s", row: 0 },
           },
         ],
-        plan: { before: plan(2), after: plan(3) },
+        planDiff: row(1, 2),
       }),
       entry("1", 0, {
         tasks: [task("2026-12-15", "2026-12-16")],
-        plan: { before: plan(1), after: plan(2) },
+        planDiff: row(0, 1),
       }),
     ]);
     expect(merged).toEqual([
@@ -64,7 +63,7 @@ describe("groupEntries", () => {
             to: { frameId: "s", row: 0 },
           },
         ],
-        plan: { before: plan(1), after: plan(3) },
+        planDiff: row(0, 2),
       },
     ]);
   });
@@ -123,7 +122,9 @@ describe("groupEntries", () => {
         entry("4", 15, moved(1, 0)),
         entry("5", 20, parent("p", null)),
         entry("6", 25, parent(null, "p")),
-        entry("7", 30, { plan: { before: emptyPlan(), after: emptyPlan() } }),
+        entry("7", 30, { planDiff: {} }),
+        entry("8", 35, { planDiff: { lanes: { k: { from: 0, to: 1 } } } }),
+        entry("9", 40, { planDiff: { lanes: { k: { from: 1, to: 0 } } } }),
       ]),
     ).toEqual([]);
   });

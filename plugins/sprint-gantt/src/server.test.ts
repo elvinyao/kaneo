@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 import server from "./server.js";
 import { fakeKaneo, WORKSPACE } from "./server/fake-kaneo.js";
-import { tokyoDay } from "./server/history-store.js";
+import { tokyoDay } from "./server/log-keys.js";
 
 describe("server plugin", () => {
   it("registers the routes and the due date log", async () => {

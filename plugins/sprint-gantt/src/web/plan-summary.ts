@@ -1,5 +1,6 @@
 import { dayFromYmd, shortLabel } from "../shared/day.js";
-import type { Plan, Sprint } from "../shared/plan.js";
+import type { Sprint } from "../shared/plan.js";
+import type { PlanDiff } from "../shared/plan-diff.js";
 
 export type PlanLine =
   | { key: "sprintAdded" | "sprintRemoved"; name: string }
@@ -9,18 +10,20 @@ export type PlanLine =
 
 const range = (s: Sprint) =>
   `${shortLabel(dayFromYmd(s.start))}–${shortLabel(dayFromYmd(s.end))}`;
-const same = (a: unknown, b: unknown) =>
-  JSON.stringify(a) === JSON.stringify(b);
+const count = (changes: object | undefined) =>
+  Object.keys(changes ?? {}).length;
 
 // What a plan change did, one line per kind of change.
-export function planSummary(before: Plan, after: Plan): PlanLine[] {
+export function planSummary(diff: PlanDiff): PlanLine[] {
   const lines: PlanLine[] = [];
-  const old = new Map(before.sprints.map((s) => [s.id, s]));
-  const now = new Map(after.sprints.map((s) => [s.id, s]));
-  for (const s of after.sprints) {
-    const was = old.get(s.id);
+  // By date, as the gantt stacks them: stored diffs keep no key order.
+  const sprints = Object.values(diff.sprints ?? {})
+    .map((c) => ({ ...c, at: (c.to ?? c.from) as Sprint }))
+    .sort((a, b) => a.at.start.localeCompare(b.at.start));
+  for (const { from: was, to: s } of sprints) {
+    if (!s) continue;
     if (!was) lines.push({ key: "sprintAdded", name: s.name });
-    else if (!same(was, s)) {
+    else {
       lines.push({
         key: "sprintChanged",
         name: s.name,
@@ -29,28 +32,17 @@ export function planSummary(before: Plan, after: Plan): PlanLine[] {
       });
     }
   }
-  for (const s of before.sprints) {
-    if (!now.has(s.id)) lines.push({ key: "sprintRemoved", name: s.name });
+  for (const { from: was, to: s } of sprints) {
+    if (was && !s) lines.push({ key: "sprintRemoved", name: was.name });
   }
-  const ids = new Set([
-    ...Object.keys(before.membership),
-    ...Object.keys(after.membership),
-  ]);
-  const moved = [...ids].filter(
-    (id) => before.membership[id] !== after.membership[id],
-  ).length;
+  const moved = count(diff.membership);
   // Removing a Sprint also clears its memberships; that is one change, not two.
   if (moved > 0 && !lines.some((l) => l.key === "sprintRemoved")) {
     lines.push({ key: "moved", count: moved });
-  } else if (
-    moved === 0 &&
-    !(same(before.rows, after.rows) && same(before.lanes, after.lanes))
-  ) {
+  } else if (moved === 0 && count(diff.rows) + count(diff.lanes) > 0) {
     lines.push({ key: "rows" });
   }
-  if (!same(before.statusGroups, after.statusGroups))
-    lines.push({ key: "statusGroups" });
-  if (!same(before.workColors, after.workColors))
-    lines.push({ key: "workColors" });
+  if (count(diff.statusGroups) > 0) lines.push({ key: "statusGroups" });
+  if (count(diff.workColors) > 0) lines.push({ key: "workColors" });
   return lines;
 }

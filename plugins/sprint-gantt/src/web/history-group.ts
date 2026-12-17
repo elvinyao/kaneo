@@ -1,4 +1,5 @@
 import type { ChangeEntry } from "../shared/history.js";
+import { isEmptyPlanDiff, mergePlanDiffs } from "../shared/plan-diff.js";
 
 // Edits one person makes within a minute of each other read as one change.
 export const SAME_EDIT_MS = 60 * 1000;
@@ -24,7 +25,7 @@ function merge(list: ChangeEntry[]): ChangeEntry {
   const first = list[0] as ChangeEntry;
   const last = list.at(-1) as ChangeEntry;
   if (list.length === 1) return first;
-  const plans = list.flatMap((e) => (e.plan ? [e.plan] : []));
+  const plans = list.flatMap((e) => (e.planDiff ? [e.planDiff] : []));
   const parents = span(
     list.map((e) => e.parents),
     (c) => c.from?.id !== c.to?.id,
@@ -33,8 +34,6 @@ function merge(list: ChangeEntry[]): ChangeEntry {
     list.map((e) => e.moved),
     (c) => !same(c.from, c.to),
   );
-  const firstPlan = plans[0];
-  const lastPlan = plans.at(-1);
   return {
     ...first,
     at: last.at,
@@ -44,10 +43,7 @@ function merge(list: ChangeEntry[]): ChangeEntry {
     ),
     ...(parents.length ? { parents } : { parents: undefined }),
     ...(moved.length ? { moved } : { moved: undefined }),
-    plan:
-      firstPlan && lastPlan
-        ? { before: firstPlan.before, after: lastPlan.after }
-        : undefined,
+    planDiff: plans.length ? mergePlanDiffs(plans) : undefined,
   };
 }
 
@@ -89,6 +85,6 @@ export function groupEntries(
         e.parents?.length ||
         e.moved?.length ||
         e.archived?.length ||
-        (e.plan && !same(e.plan.before, e.plan.after)),
+        (e.planDiff && !isEmptyPlanDiff(e.planDiff)),
     );
 }

@@ -1,7 +1,6 @@
 // @vitest-environment jsdom
 import { cleanup, render } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
-import { emptyPlan } from "../shared/plan.js";
 import { HistoryEntry } from "./history-entry.js";
 
 afterEach(cleanup);
@@ -19,7 +18,7 @@ describe("HistoryEntry", () => {
             userId: null,
             reason: "plan",
             tasks: [],
-            plan: { before: emptyPlan(), after: { ...emptyPlan(), rev: 2 } },
+            planDiff: {},
           }}
           canRestore
           present={() => true}

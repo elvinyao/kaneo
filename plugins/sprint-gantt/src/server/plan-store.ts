@@ -1,4 +1,5 @@
 import { normalizePlan, type Plan, samePlan } from "../shared/plan.js";
+import { diffPlans } from "../shared/plan-diff.js";
 import type { Kaneo } from "./context.js";
 import { historyStore } from "./history-store.js";
 import { withLock } from "./lock.js";
@@ -42,7 +43,7 @@ export function planStore(
         await historyStore(kaneo, workspaceId, userId).log(projectId, {
           reason: "plan",
           tasks: [],
-          plan: { before: current, after: plan },
+          planDiff: diffPlans(current, plan),
         });
         return { status: "saved", plan };
       });

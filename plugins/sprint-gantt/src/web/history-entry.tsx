@@ -40,9 +40,9 @@ export function HistoryEntry({ entry, ...props }: Props) {
   const archived = entry.archived ?? [];
   // A named move already says what the plan's rows and Sprints did.
   const named = moved.length + parents.length > 0;
-  const lines = (
-    entry.plan ? planSummary(entry.plan.before, entry.plan.after) : []
-  ).filter((line) => !named || (line.key !== "moved" && line.key !== "rows"));
+  const lines = (entry.planDiff ? planSummary(entry.planDiff) : []).filter(
+    (line) => !named || (line.key !== "moved" && line.key !== "rows"),
+  );
   // Older logs hold saves that changed nothing; there is nothing to show.
   if (
     lines.length +

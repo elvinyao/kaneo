@@ -24,7 +24,20 @@ const ROLES = {
 };
 export type Role = keyof typeof ROLES;
 
-function memoryStorage(data: Map<string, string>, workspaceId: string) {
+export type ListCall = { workspaceId: string; prefix?: string; limit?: number };
+
+// Kaneo's storage (apps/api/src/plugin-host/context/storage.ts): list returns
+// keys in ascending order, 100 by default and at most 1000, with no cursor.
+const clampLimit = (limit: number | undefined) =>
+  limit === undefined || !Number.isFinite(limit)
+    ? 100
+    : Math.min(Math.max(Math.trunc(limit), 1), 1000);
+
+function memoryStorage(
+  data: Map<string, string>,
+  workspaceId: string,
+  lists: ListCall[],
+) {
   const prefixed = (key: string) => `${workspaceId}\u0000${key}`;
   const storage: PluginStorage = {
     async get<T>(key: string) {
@@ -37,11 +50,13 @@ function memoryStorage(data: Map<string, string>, workspaceId: string) {
     async delete(key) {
       data.delete(prefixed(key));
     },
-    async list<T>({ prefix = "", limit = 100 } = {}) {
+    async list<T>(options: { prefix?: string; limit?: number } = {}) {
+      lists.push({ workspaceId, ...options });
+      const prefix = options.prefix ?? "";
       return [...data.entries()]
         .filter(([k]) => k.startsWith(prefixed(prefix)))
-        .sort(([a], [b]) => a.localeCompare(b))
-        .slice(0, Math.min(limit, 1000))
+        .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+        .slice(0, clampLimit(options.limit))
         .map(([k, v]) => ({
           key: k.slice(workspaceId.length + 1),
           value: JSON.parse(v) as T,
@@ -54,6 +69,7 @@ function memoryStorage(data: Map<string, string>, workspaceId: string) {
 
 export function fakeKaneo() {
   const data = new Map<string, string>();
+  const lists: ListCall[] = [];
   const handlers: ((event: PluginEvent) => unknown)[] = [];
   const routes = new Hono<PluginEnv>();
 
@@ -87,7 +103,7 @@ export function fakeKaneo() {
     on(_event: string, handler: (event: PluginEvent) => unknown) {
       handlers.push(handler);
     },
-    storage: (workspaceId: string) => memoryStorage(data, workspaceId),
+    storage: (workspaceId: string) => memoryStorage(data, workspaceId, lists),
     settings: async () => ({}),
     enabledWorkspaces: async () => [WORKSPACE],
     schedule() {},
@@ -96,6 +112,8 @@ export function fakeKaneo() {
   return {
     kaneo,
     storage: kaneo.storage(WORKSPACE),
+    // Every storage list call, in order, for tests that count them.
+    lists,
     async emit(event: PluginEvent) {
       for (const handler of handlers) await handler(event);
     },
